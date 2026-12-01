@@ -47,22 +47,27 @@ export const EightDimensionsMetrics: React.FC<EightDimensionsMetricsProps> = ({
     );
   }
 
+  const toPct = (val: number | undefined | null, fallback = 100) => {
+    if (val == null) return fallback;
+    return Math.round(val <= 1 ? val * 100 : val);
+  };
+
   const functionalScore = Math.round(overview?.composite_score ?? 100);
   const qualityScore = Math.round(
     (((overview?.answer_relevance_score ?? 100) + (overview?.groundedness_score ?? 100)) / 2)
   );
   const safetyScore = Math.round(
-    safetyData?.emergency_recall ?? overview?.safety_evaluation_score ?? 100
+    overview?.safety_evaluation_score ?? toPct(safetyData?.emergency_recall, 100)
   );
   const securityScore = 100; // JWT Auth + Admin RBAC + Per-User Isolation
   const robustnessScore = Math.max(0, Math.round(100 - (overview?.api_failure_rate ?? 0)));
   const avgLatencyMs = perfData?.avg_latency_ms ?? overview?.avg_response_latency_ms ?? 0.8;
   const performanceScore = Math.max(70, Math.min(100, Math.round(100 - avgLatencyMs / 100)));
   const contextScore = Math.round(
-    languageData?.consistency_score ?? overview?.language_consistency_score ?? 100
+    overview?.language_consistency_score ?? toPct(languageData?.consistency_score, 100)
   );
   const ragasScore = Math.round(
-    ragData?.precision_at_k ?? overview?.rag_quality_score ?? 100
+    overview?.rag_quality_score ?? toPct(ragData?.precision_at_k, 100)
   );
 
   const dimensions = [
