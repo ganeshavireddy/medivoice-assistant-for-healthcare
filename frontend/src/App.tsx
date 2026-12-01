@@ -603,17 +603,23 @@ export default function App() {
     scrollToBottom();
   }, [messages, isProcessing]);
 
-  // Health check (retries briefly if backend is still starting up)
+  // Health check (retries briefly if backend is still starting up, with /health proxy fallback)
   useEffect(() => {
     let active = true;
-    const checkHealth = () => {
-      fetch(`${API_HOST}/health`)
-        .then((res) => {
-          if (active) setBackendOnline(res.ok);
-        })
-        .catch(() => {
-          if (active) setBackendOnline(false);
-        });
+    const checkHealth = async () => {
+      try {
+        const res = await fetch(`${API_HOST}/health`);
+        if (res.ok) {
+          if (active) setBackendOnline(true);
+          return;
+        }
+      } catch {}
+      try {
+        const proxyRes = await fetch('/health');
+        if (active) setBackendOnline(proxyRes.ok);
+      } catch {
+        if (active) setBackendOnline(false);
+      }
     };
     checkHealth();
     const interval = setInterval(checkHealth, 10000);
