@@ -14,6 +14,7 @@ import {
   Play,
   Download,
   AlertCircle,
+  Layers,
 } from 'lucide-react';
 import { EvaluationService } from '../services/evaluationService';
 import {
@@ -38,6 +39,7 @@ import { PerformanceMetrics } from '../components/evaluation/PerformanceMetrics'
 import { AppointmentMetrics } from '../components/evaluation/AppointmentMetrics';
 import { EvaluationTestCases } from '../components/evaluation/EvaluationTestCases';
 import { EvaluationRunHistory } from '../components/evaluation/EvaluationRunHistory';
+import { EightDimensionsMetrics } from '../components/evaluation/EightDimensionsMetrics';
 
 interface DashboardProps {
   apiHost: string;
@@ -45,6 +47,7 @@ interface DashboardProps {
 
 type TabType =
   | 'overview'
+  | 'dimensions'
   | 'rag'
   | 'llm'
   | 'safety'
@@ -175,6 +178,7 @@ export const EvaluationDashboard: React.FC<DashboardProps> = ({ apiHost }) => {
 
   const tabs: Array<{ id: TabType; label: string; icon: any }> = [
     { id: 'overview', label: 'Evaluation Dashboard', icon: Activity },
+    { id: 'dimensions', label: '8 Dimensions', icon: Layers },
     { id: 'rag', label: 'RAG Retrieval', icon: Search },
     { id: 'llm', label: 'LLM Response', icon: CheckCircle2 },
     { id: 'safety', label: 'Medical Safety', icon: ShieldAlert },
@@ -334,6 +338,17 @@ export const EvaluationDashboard: React.FC<DashboardProps> = ({ apiHost }) => {
             onRunEvaluation={handleRunFullEvaluation}
             isRunning={isRunning}
             onRefresh={loadAllMetrics}
+          />
+        )}
+
+        {activeSubTab === 'dimensions' && (
+          <EightDimensionsMetrics
+            overview={overview}
+            ragData={ragData}
+            safetyData={safetyData}
+            perfData={perfData}
+            languageData={languageData}
+            loading={loading && !overview}
           />
         )}
 
