@@ -499,7 +499,7 @@ class MasterMedicalAgent:
 
         # 6. GENERAL MEDICAL INFORMATION (Section 8)
         if "general_medical_information" in intents:
-            return self._build_general_info_response(user_input, language)
+            return self._build_general_info_response(user_input, language, rag_context=rag_context, citations=citations)
 
         # Default multi-turn conversation response (5-part grounded structure)
         return self._build_default_response(user_input, ctx, language, rag_context=rag_context, citations=citations)
@@ -794,7 +794,13 @@ class MasterMedicalAgent:
             "Please visit the **Doctors** tab or **Appointments** tab to schedule your clinical visit."
         )
 
-    def _build_general_info_response(self, query: str, language: str) -> str:
+    def _build_general_info_response(
+        self,
+        query: str,
+        language: str,
+        rag_context: str = "",
+        citations: Optional[List[Dict]] = None,
+    ) -> str:
         """Direct, educational answers for general medical questions (Section 8)."""
         lower = query.lower()
         if "uti" in lower or "urinary tract infection" in lower:
@@ -815,6 +821,18 @@ class MasterMedicalAgent:
                 "**What is Dehydration?**: Dehydration occurs when your body loses more fluids and electrolytes than you take in, disrupting normal physiological functions.\n\n"
                 "**Common Symptoms**: Extreme thirst, dry mouth, dark yellow or amber urine, fatigue, dizziness, and decreased urination frequency.\n\n"
                 "**Care**: Replenish fluids with water and electrolyte solutions. Seek immediate medical attention for confusion, fainting, inability to keep fluids down, or absence of urination for over 8 hours."
+            )
+        if rag_context and rag_context.strip():
+            cite_note = f" (Source: {citations[0].get('source')})" if citations else ""
+            return (
+                f"### 1. Understanding your question\n"
+                f"You asked about: *{query.strip()}*.\n\n"
+                f"### 2. Evidence-based clinical guidance\n"
+                f"{rag_context.strip()[:900]}{cite_note}\n\n"
+                f"### 3. Recommended next steps\n"
+                f"• Discuss these details with your doctor or pharmacist for guidance tailored to your medical history.\n\n"
+                f"### 4. When to seek urgent help\n"
+                f"Contact a healthcare professional promptly if you develop severe worsening, high fever, or unexpected symptoms."
             )
         return (
             f"### Health Information: {query}\n\n"
@@ -849,7 +867,7 @@ class MasterMedicalAgent:
         summary = "; ".join(known_facts) if known_facts else f"your inquiry (\"{user_text[:80]}\")"
 
         evidence_line = (
-            rag_context.strip().split("\n")[0][:280]
+            rag_context.strip()[:900]
             if rag_context and rag_context.strip()
             else "Symptoms can stem from viral, inflammatory, metabolic, or lifestyle-related causes depending on severity, onset, and medical history."
         )
@@ -873,7 +891,7 @@ class MasterMedicalAgent:
             f"• Monitor your symptoms, stay hydrated, and rest.\n"
             f"• Share any relevant medical reports in the **Reports** tab or schedule a consultation in **Appointments**.\n\n"
             f"### 4. When to seek urgent help\n"
-            f"Seek immediate emergency care (**112 / 108 / 911**) if you experience chest pain, difficulty breathing, sudden weakness, confusion, or severe worsening.\n\n"
+            f"Contact a healthcare professional or urgent clinic promptly if symptoms worsen significantly, persist beyond several days, or if new warning signs appear.\n\n"
             f"### 5. Follow-up question\n"
             f"{followup}"
         )

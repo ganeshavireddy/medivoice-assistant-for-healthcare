@@ -260,6 +260,8 @@ class PatientStateManager:
             (r'hba1c\s*(?:is|:|=)?\s*(\d+(?:\.\d+)?)\s*%?', "HbA1c", "%"),
             (r'(?:fasting|random)?\s*(?:blood)?\s*glucose\s*(?:is|:|=)?\s*(\d+(?:\.\d+)?)\s*(mg/dl)?', "Blood Glucose", "mg/dL"),
             (r'tsh\s*(?:is|:|=)?\s*(\d+(?:\.\d+)?)\s*(miu/l|uiu/ml)?', "TSH", "mIU/L"),
+            (r'\balt\s*(?:is|:|=)?\s*(\d+(?:\.\d+)?)\s*(u/l)?', "ALT (SGPT)", "U/L"),
+            (r'\bast\s*(?:is|:|=)?\s*(\d+(?:\.\d+)?)\s*(u/l)?', "AST (SGOT)", "U/L"),
         ]
 
         for pat, test_name, default_unit in lab_patterns:
