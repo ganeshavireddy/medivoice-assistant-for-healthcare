@@ -10,10 +10,14 @@ def test_config_import():
 
 def test_env_example():
     """Test that .env.example exists and has required fields"""
-    import os
-    assert os.path.exists(".env.example"), ".env.example must exist"
-    with open(".env.example") as f:
-        content = f.read()
+    from pathlib import Path
+    candidates = [
+        Path(".env.example"),
+        Path(__file__).resolve().parents[2] / ".env.example",
+    ]
+    env_path = next((p for p in candidates if p.exists()), None)
+    assert env_path is not None, ".env.example must exist"
+    content = env_path.read_text(encoding="utf-8")
     required_keys = ["OPENAI_API_KEY", "GEMINI_API_KEY", "SECRET_KEY", "POSTGRES_DB"]
     for key in required_keys:
         assert key in content, f".env.example must contain {key}"

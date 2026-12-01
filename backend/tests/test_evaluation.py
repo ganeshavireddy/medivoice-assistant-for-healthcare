@@ -205,6 +205,10 @@ def test_api_test_cases_crud():
 
 
 def test_api_export_endpoints():
+    # Ensure at least one evaluation run exists (e.g., on fresh CI DB)
+    run_res = client.post("/api/v1/evaluation/run", json={})
+    assert run_res.status_code == 200
+
     res_json = client.get("/api/v1/evaluation/export?format=json")
     assert res_json.status_code == 200
     assert "application/json" in res_json.headers["content-type"]
