@@ -89,4 +89,50 @@ CLINICAL_KNOWLEDGE_DOCUMENTS: List[Dict[str, Any]] = [
             "Management: Oral rehydration, paracetamol for fever. Avoid NSAIDs (aspirin, ibuprofen) due to bleeding risk. Monitor platelet count and hematocrit closely."
         ),
     },
+    {
+        "id": "medication_metformin_safety",
+        "title": "Metformin Clinical Pharmacology & Adverse Effects Guide",
+        "page": 102,
+        "content": (
+            "Metformin (biguanide antihyperglycemic) — Common Side Effects: Nausea, diarrhea, stomach discomfort, "
+            "abdominal bloating/gas, metallic taste, and reduced appetite (often minimized by taking with meals or using extended-release). "
+            "Serious Adverse Reactions: Rarely, metformin can cause lactic acidosis, a serious medical emergency. "
+            "Seek urgent medical attention for unusual muscle pain, severe weakness, breathing difficulties, unusual drowsiness, or cold feeling. "
+            "Safety Guidance: Do not stop or change prescribed metformin without consulting your doctor."
+        ),
+    },
+    {
+        "id": "medication_amlodipine_safety",
+        "title": "Amlodipine Calcium Channel Blocker Safety Reference",
+        "page": 118,
+        "content": (
+            "Amlodipine (dihydropyridine calcium channel blocker for hypertension/angina) — Common Side Effects: "
+            "Ankle or lower-leg swelling (peripheral edema), headache, dizziness, facial flushing, fatigue, and palpitations. "
+            "Serious Adverse Reactions: Seek medical attention for severe dizziness, fainting (syncope), chest pain worsening, "
+            "or significant worsening swelling/shortness of breath. "
+            "Safety Guidance: Do not stop or change prescribed amlodipine abruptly without consulting your doctor."
+        ),
+    },
+    {
+        "id": "medication_paracetamol_ibuprofen_safety",
+        "title": "Analgesics & Antipyretics (Paracetamol & Ibuprofen) Safety Guide",
+        "page": 84,
+        "content": (
+            "Paracetamol (Acetaminophen) — Common Side Effects: Generally well tolerated at therapeutic doses; mild nausea or rash occasionally. "
+            "Serious Adverse Reactions: Exceeding maximum daily doses (typically 4,000 mg/day in adults) or combining with alcohol risks acute hepatotoxicity (liver injury). "
+            "Ibuprofen (NSAID) — Common Side Effects: Stomach upset, heartburn, nausea. "
+            "Serious Adverse Reactions: Gastrointestinal bleeding, stomach ulcers, kidney injury, or elevated blood pressure with prolonged/high-dose use. "
+            "Safety Guidance: Consult a physician or pharmacist before taking if you have liver, kidney, or ulcer history."
+        ),
+    },
+    {
+        "id": "medication_antibiotics_safety",
+        "title": "Antibiotic Stewardship & Safety (Amoxicillin & Azithromycin)",
+        "page": 95,
+        "content": (
+            "Amoxicillin & Azithromycin — Common Side Effects: Mild diarrhea, nausea, stomach discomfort, or yeast infection. "
+            "Serious Adverse Reactions: Seek urgent care for severe allergic reaction (hives, facial/throat swelling, wheezing) or severe watery/bloody diarrhea. "
+            "Safety Guidance: Complete the full prescribed antibiotic course even if you feel better after a few days, unless your prescribing doctor instructs otherwise, to prevent relapse and antibiotic resistance."
+        ),
+    },
 ]

@@ -215,3 +215,21 @@ def test_response_quality_5_part_structure_and_vague_penalty(client):
     assert good_score["answer_relevance"] > vague_score["answer_relevance"]
     assert good_score["completeness"] > vague_score["completeness"]
 
+
+def test_medication_side_effects_retrieval_and_response(client):
+    res = client.post(
+        "/api/v1/voice/chat",
+        json={"message": "What are common side effects of Metformin and Amlodipine?", "language": "en"},
+    )
+    assert res.status_code == 200
+    data = res.json()
+    text = data["response_text"].lower()
+    assert "metformin" in text and "lactic acidosis" in text
+    assert "amlodipine" in text and "ankle" in text
+    assert "do not stop or change prescribed medication" in text
+    # Citations must only reference medication docs, never unrelated thyroid/diabetes docs
+    sources = [c.get("source", "") for c in data.get("citations", [])]
+    assert any("metformin" in s for s in sources)
+    assert any("amlodipine" in s for s in sources)
+    assert not any("thyroid" in s for s in sources)
+

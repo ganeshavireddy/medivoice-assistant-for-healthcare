@@ -420,7 +420,12 @@ class MasterMedicalAgent:
             intents.append("blood_test_interpretation")
 
         # Medication & Safety
-        if any(w in lower for w in ["medication", "medicine", "pill", "tablet", "drug", "dose", "dosage", "paracetamol", "antibiotic", "మందులు", "दवा"]):
+        if any(w in lower for w in [
+            "medication", "medicine", "pill", "tablet", "drug", "dose", "dosage",
+            "side effect", "side effects", "adverse", "metformin", "amlodipine",
+            "paracetamol", "acetaminophen", "ibuprofen", "amoxicillin", "azithromycin",
+            "aspirin", "antibiotic", "మందులు", "दवा"
+        ]):
             intents.append("medication_information")
             if any(w in lower for w in ["safe", "side effect", "interaction", "allergic", "pregnant", "overdose"]):
                 intents.append("medication_safety")
@@ -493,7 +498,11 @@ class MasterMedicalAgent:
             })
             return self._build_lab_response(ctx, language)
 
-        # 5. DOCTOR SEARCH / APPOINTMENT REQUEST
+        # 5. MEDICATION INFORMATION & SAFETY
+        if "medication_information" in intents:
+            return self._build_medication_response(user_input, ctx, language, rag_context=rag_context, citations=citations)
+
+        # 6. DOCTOR SEARCH / APPOINTMENT REQUEST
         if "doctor_search" in intents or "appointment_request" in intents:
             return self._build_doctor_response(user_input, mcp_result, language)
 
@@ -838,6 +847,73 @@ class MasterMedicalAgent:
             f"### Health Information: {query}\n\n"
             "Medical conditions and symptoms vary based on individual physiology, duration, and underlying health factors. "
             "For specific concerns, consulting a healthcare professional ensures an accurate examination."
+        )
+
+    def _build_medication_response(
+        self,
+        query: str,
+        ctx: PatientContext,
+        language: str,
+        rag_context: str = "",
+        citations: Optional[List[Dict]] = None,
+    ) -> str:
+        """Medication-specific response separating common side effects from serious adverse reactions."""
+        lower = query.lower()
+        meds_found = []
+        common_lines = []
+        serious_lines = []
+
+        if "metformin" in lower:
+            meds_found.append("Metformin")
+            common_lines.append("• **Metformin**: Nausea, diarrhea, stomach discomfort, bloating/gas, metallic taste, and reduced appetite (often improved by taking with meals or using extended-release).")
+            serious_lines.append("• **Metformin (Lactic Acidosis — Rare Emergency)**: Seek urgent medical attention for unusual muscle pain, severe weakness, breathing difficulties, unusual drowsiness, or feeling cold.")
+
+        if "amlodipine" in lower:
+            meds_found.append("Amlodipine")
+            common_lines.append("• **Amlodipine**: Ankle or lower-leg swelling (peripheral edema), headache, dizziness, facial flushing, fatigue, and palpitations.")
+            serious_lines.append("• **Amlodipine**: Seek medical attention for severe dizziness, fainting, chest pain worsening, or significant worsening swelling / shortness of breath.")
+
+        if "paracetamol" in lower or "acetaminophen" in lower:
+            meds_found.append("Paracetamol (Acetaminophen)")
+            common_lines.append("• **Paracetamol**: Generally well tolerated at standard doses; occasional mild nausea or skin rash.")
+            serious_lines.append("• **Paracetamol**: Exceeding maximum daily limits (4,000 mg/day in adults) or combining with alcohol risks acute liver injury (yellowing skin/eyes, severe right-upper abdominal pain).")
+
+        if "ibuprofen" in lower:
+            meds_found.append("Ibuprofen")
+            common_lines.append("• **Ibuprofen**: Stomach upset, heartburn, mild nausea.")
+            serious_lines.append("• **Ibuprofen**: Seek urgent care for black/tarry stools, vomiting blood, severe stomach pain, or reduced urination.")
+
+        if "amoxicillin" in lower or "azithromycin" in lower or "antibiotic" in lower:
+            meds_found.append("Antibiotic (Amoxicillin / Azithromycin)")
+            common_lines.append("• **Amoxicillin / Azithromycin**: Mild diarrhea, nausea, stomach discomfort, or oral/vaginal yeast infection.")
+            serious_lines.append("• **Antibiotics**: Seek urgent care for severe allergic reactions (hives, facial/throat swelling, wheezing) or severe persistent watery/bloody diarrhea.")
+
+        if not meds_found:
+            meds_found.append("your medication")
+            if rag_context and rag_context.strip():
+                common_lines.append(rag_context.strip()[:700])
+            else:
+                common_lines.append("• Common medication effects vary by drug class and dosage; mild stomach upset, headache, or drowsiness are frequently reported.")
+            serious_lines.append("• Seek prompt medical attention for allergic reactions (rash, swelling, trouble breathing), chest pain, fainting, or severe worsening symptoms.")
+
+        cite_note = ""
+        if citations:
+            cite_names = ", ".join(c.get("title") or c.get("source", "") for c in citations[:2] if c.get("source"))
+            if cite_names:
+                cite_note = f"\n\n*Evidence Sources: {cite_names}*"
+
+        return (
+            f"### 1. Understanding your medication question\n"
+            f"You asked about **{', '.join(meds_found)}** (*\"{query.strip()}\"*).\n\n"
+            f"### 2. Common side effects\n"
+            f"{chr(10).join(common_lines)}\n\n"
+            f"### 3. Recommended next steps & safety guidance\n"
+            f"• **Do not stop or change prescribed medication without consulting your doctor.**\n"
+            f"• Report persistent or bothersome side effects to your prescribing clinician—dose timing (such as taking Metformin with meals) or dose adjustments often resolve mild symptoms.{cite_note}\n\n"
+            f"### 4. Serious adverse reactions (When to seek urgent help)\n"
+            f"{chr(10).join(serious_lines)}\n\n"
+            f"### 5. Follow-up question\n"
+            f"Are you currently experiencing any of these side effects, and how long have you been taking this medication?"
         )
 
     def _build_default_response(
