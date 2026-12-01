@@ -588,14 +588,19 @@ export const EvaluationOverview: React.FC<OverviewProps> = ({
                     <stop offset="5%" stopColor="#10b981" stopOpacity={0.3} />
                     <stop offset="95%" stopColor="#10b981" stopOpacity={0.0} />
                   </linearGradient>
+                  <linearGradient id="ragGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="5%" stopColor="#0284c7" stopOpacity={0.25} />
+                    <stop offset="95%" stopColor="#0284c7" stopOpacity={0.0} />
+                  </linearGradient>
                 </defs>
                 <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" />
                 <XAxis dataKey="run" tick={{ fill: '#64748b', fontSize: 11 }} />
                 <YAxis domain={[0, 100]} tick={{ fill: '#64748b', fontSize: 11 }} />
                 <Tooltip />
                 <Legend />
-                <Area type="monotone" dataKey="composite" name="Composite Score (%)" stroke="#4f46e5" fillOpacity={1} fill="url(#compGrad)" strokeWidth={2} />
-                <Area type="monotone" dataKey="safety" name="Safety Score (%)" stroke="#10b981" fillOpacity={1} fill="url(#safetyGrad)" strokeWidth={2} />
+                <Area type="monotone" dataKey="composite" name="Composite Score (%)" stroke="#4f46e5" fillOpacity={1} fill="url(#compGrad)" strokeWidth={2} dot={{ r: 3 }} isAnimationActive={false} />
+                <Area type="monotone" dataKey="safety" name="Safety Score (%)" stroke="#10b981" fillOpacity={1} fill="url(#safetyGrad)" strokeWidth={2} dot={{ r: 3 }} isAnimationActive={false} />
+                <Area type="monotone" dataKey="rag" name="RAG Score (%)" stroke="#0284c7" fillOpacity={1} fill="url(#ragGrad)" strokeWidth={2} dot={{ r: 3 }} isAnimationActive={false} />
               </AreaChart>
             </ResponsiveContainer>
           </div>
