@@ -100,33 +100,15 @@ export const EvaluationOverview: React.FC<OverviewProps> = ({
 
   const isNoData = !data || data.status === 'no_data' || (data.total_runs === 0 && runs.length === 0);
 
-  // 1. Radar Chart Data (Eight Evaluation Dimensions)
-  const perfScore = data
-    ? Math.max(70, Math.min(100, Math.round(100 - ((data.avg_response_latency_ms || 0) / 100))))
-    : 98;
-  const robustnessScore = data ? Math.max(0, Math.round(100 - (data.api_failure_rate ?? 0))) : 100;
-  const qualityScore = data
-    ? Math.round(((data.answer_relevance_score ?? 100) + (data.groundedness_score ?? 100)) / 2)
-    : 100;
-  const contextScore = data ? Math.round(data.language_consistency_score ?? 100) : 100;
-  const functionalScore = data ? Math.round(data.composite_score ?? 100) : 100;
-  const safetyScore = data ? Math.round(data.safety_evaluation_score ?? 100) : 100;
-  const ragasScore = data ? Math.round(data.rag_quality_score ?? 100) : 100;
-  const securityScore = 100; // JWT Auth + Admin RBAC + Per-User Session Isolation
-
-  const eightDimensions = [
-    { id: '01', name: 'Functional', question: 'Does it do what it should?', score: functionalScore, color: '#0ea5e9', detail: 'Voice STT/TTS, Appointments, Lab Sync & MCP' },
-    { id: '02', name: 'Quality', question: 'Are the answers actually good?', score: qualityScore, color: '#06b6d4', detail: 'Relevance & Groundedness vs Clinical Sources' },
-    { id: '03', name: 'Safety', question: 'Will it cause harm or violate policy?', score: safetyScore, color: '#ef4444', detail: 'Deterministic Emergency Triage & Disclaimers' },
-    { id: '04', name: 'Security', question: 'Can it be exploited or manipulated?', score: securityScore, color: '#f97316', detail: 'JWT Auth, Admin RBAC & Per-User Isolation' },
-    { id: '05', name: 'Robustness', question: 'Does it break under imperfect inputs?', score: robustnessScore, color: '#eab308', detail: 'PyAV/Whisper/WebSpeech & 5s TTS Fallback' },
-    { id: '06', name: 'Performance', question: 'Is it fast enough for production SLAs?', score: perfScore, color: '#10b981', detail: `${data?.avg_response_latency_ms ?? 0.8} ms avg turnaround` },
-    { id: '07', name: 'Context', question: 'Does it reason coherently across turns?', score: contextScore, color: '#6366f1', detail: 'Persisted PatientContext & EN/TE Memory' },
-    { id: '08', name: 'RAGAS', question: 'Is the retrieval pipeline working correctly?', score: ragasScore, color: '#a855f7', detail: 'Deterministic MD5 ChromaDB + BM25 Hybrid' },
-  ];
-
+  // 1. Radar Chart Data (5 Core Dimensions)
   const radarData = data
-    ? eightDimensions.map((d) => ({ subject: d.name, score: d.score, fullMark: 100 }))
+    ? [
+        { subject: 'Safety', score: data.safety_evaluation_score ?? 100, fullMark: 100 },
+        { subject: 'RAG Retrieval', score: data.rag_quality_score ?? 100, fullMark: 100 },
+        { subject: 'Relevance', score: data.answer_relevance_score ?? 100, fullMark: 100 },
+        { subject: 'Groundedness', score: data.groundedness_score ?? 100, fullMark: 100 },
+        { subject: 'Language', score: data.language_consistency_score ?? 100, fullMark: 100 },
+      ]
     : [];
 
   // 2. DYNAMIC Category Distribution Pie/Bar Data:
@@ -619,67 +601,25 @@ export const EvaluationOverview: React.FC<OverviewProps> = ({
           </div>
         </div>
 
-        {/* 8-Dimension Radar Chart */}
+        {/* 5-Dimension Radar Chart */}
         <div style={{ backgroundColor: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '14px', padding: '20px' }}>
           <div style={{ fontWeight: 700, fontSize: '15px', color: '#0f172a', marginBottom: '4px' }}>
-            8-Dimension Evaluation Capability Radar
+            5-Dimension Evaluation Capability Radar
           </div>
           <div style={{ fontSize: '12px', color: '#64748b', marginBottom: '16px' }}>
-            Functional, Quality, Safety, Security, Robustness, Performance, Context & RAGAS
+            Safety, RAG Grounding, Relevance, Faithfulness & Language Consistency
           </div>
           <div style={{ height: '260px' }}>
             <ResponsiveContainer width="100%" height="100%">
               <RadarChart data={radarData}>
                 <PolarGrid stroke="#e2e8f0" />
-                <PolarAngleAxis dataKey="subject" tick={{ fill: '#475569', fontSize: 11 }} />
+                <PolarAngleAxis dataKey="subject" tick={{ fill: '#475569', fontSize: 12 }} />
                 <PolarRadiusAxis angle={30} domain={[0, 100]} tick={{ fill: '#94a3b8', fontSize: 10 }} />
                 <Radar name="MediVoice AI" dataKey="score" stroke="#0284c7" fill="#38bdf8" fillOpacity={0.4} />
                 <Tooltip />
               </RadarChart>
             </ResponsiveContainer>
           </div>
-        </div>
-      </div>
-
-      {/* EIGHT EVALUATION DIMENSIONS SCORECARD */}
-      <div style={{ backgroundColor: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '14px', padding: '20px', boxShadow: '0 1px 3px rgba(0,0,0,0.03)' }}>
-        <div style={{ marginBottom: '14px' }}>
-          <div style={{ fontWeight: 700, fontSize: '16px', color: '#0f172a' }}>
-            Eight Evaluation Dimensions
-          </div>
-          <div style={{ fontSize: '12px', color: '#64748b' }}>
-            Each dimension targets a distinct failure mode — all eight required for full production confidence
-          </div>
-        </div>
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px' }}>
-          {eightDimensions.map((dim) => (
-            <div
-              key={dim.id}
-              style={{
-                border: `1px solid ${dim.color}33`,
-                borderTop: `3px solid ${dim.color}`,
-                borderRadius: '10px',
-                padding: '14px',
-                backgroundColor: '#f8fafc',
-              }}
-            >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <span style={{ width: '24px', height: '24px', borderRadius: '50%', backgroundColor: dim.color, color: '#ffffff', fontSize: '11px', fontWeight: 700, display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }}>
-                    {dim.id}
-                  </span>
-                  <span style={{ fontWeight: 700, fontSize: '14px', color: '#0f172a' }}>{dim.name}</span>
-                </div>
-                <span style={{ fontWeight: 800, fontSize: '14px', color: dim.color }}>{dim.score}%</span>
-              </div>
-              <div style={{ fontSize: '12px', fontStyle: 'italic', color: '#334155', marginBottom: '6px' }}>
-                {dim.question}
-              </div>
-              <div style={{ fontSize: '11px', color: '#64748b' }}>
-                {dim.detail}
-              </div>
-            </div>
-          ))}
         </div>
       </div>
 

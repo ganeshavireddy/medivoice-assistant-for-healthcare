@@ -654,13 +654,13 @@ export default function App() {
       const uid = localStorage.getItem('medivoice_uid') || Math.random().toString(36).slice(2, 10);
       localStorage.setItem('medivoice_uid', uid);
       const username = `patient_${uid}`;
-      const password = `mv_${uid}_pass`;
+      const password = `mv_${uid}_pass123`;
 
       const regRes = await fetch(`${API_BASE}/auth/register`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          email: `${username}@medivoice.local`,
+          email: `${username}@example.com`,
           username,
           full_name: 'MediVoice Patient',
           password,
@@ -1304,19 +1304,34 @@ export default function App() {
     if (!bookingDoctorId || !appointmentTime) return;
 
     try {
-      const token = await ensureAuthToken();
-      const res = await fetch(`${API_BASE}/appointments/`, {
+      let token = await ensureAuthToken();
+      const payload = JSON.stringify({
+        doctor_id: Number(bookingDoctorId),
+        appointment_time: appointmentTime,
+        reason: appointmentReason || 'General Consultation',
+      });
+      let res = await fetch(`${API_BASE}/appointments/`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
-        body: JSON.stringify({
-          doctor_id: bookingDoctorId,
-          appointment_time: appointmentTime,
-          reason: appointmentReason || 'General Consultation',
-        }),
+        body: payload,
       });
+
+      if (res.status === 401) {
+        token = await ensureAuthToken(true);
+        if (token) {
+          res = await fetch(`${API_BASE}/appointments/`, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${token}`,
+            },
+            body: payload,
+          });
+        }
+      }
 
       if (res.ok) {
         setBookingStatus('Appointment booked successfully!');
@@ -1325,7 +1340,8 @@ export default function App() {
         setBookingDoctorId(null);
         fetchAppointments();
       } else {
-        setBookingStatus('Slot conflict or unable to book.');
+        const errData = await res.json().catch(() => ({}));
+        setBookingStatus(errData.detail || 'Slot conflict or unable to book.');
       }
     } catch (err) {
       setBookingStatus('Error booking appointment.');
@@ -1334,9 +1350,20 @@ export default function App() {
 
   const handleCancelAppointment = async (id: number) => {
     try {
-      const token = await ensureAuthToken();
-      const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
-      const res = await fetch(`${API_BASE}/appointments/${id}`, { method: 'DELETE', headers });
+      let token = await ensureAuthToken();
+      let res = await fetch(`${API_BASE}/appointments/${id}`, {
+        method: 'DELETE',
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (res.status === 401) {
+        token = await ensureAuthToken(true);
+        if (token) {
+          res = await fetch(`${API_BASE}/appointments/${id}`, {
+            method: 'DELETE',
+            headers: { Authorization: `Bearer ${token}` },
+          });
+        }
+      }
       if (res.ok) {
         fetchAppointments();
       }
