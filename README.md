@@ -57,10 +57,10 @@ MediVoice AI addresses these problems by providing an accessible, multilingual, 
 
 ### Administrative Features
 
-- Role-based access control (Patient, Doctor, Administrator)
-- Doctor and department management
-- Appointment statistics and history
-- Report management and tracking
+- **Admin Clinical Console**: Passkey-to-JWT exchange (`POST /api/v1/admin/token`) & RBAC-protected live metrics (`GET /api/v1/admin/metrics`)
+- **Live Analytics**: Past appointments ledger, specialty case distribution, linear trend timeline, and consultation response latency
+- **Role-Based Access Control**: Patient, Doctor, and Administrator permissions enforced server-side via JWT
+- **Persistent Clinical State**: SQLite/PostgreSQL persistence for `PatientSessionState`, `ConsultationLog`, `MedicalReport`, and `Appointment` records
 
 ---
 
@@ -423,29 +423,36 @@ See `docker-compose.yml` for the complete container orchestration configuration 
 | GET | `/api/v1/doctors/{doctor_id}` | Get doctor details |
 | GET | `/api/v1/doctors/departments/` | List hospital departments |
 
-### Appointment Endpoints
+### Appointment Endpoints (JWT Required)
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| GET | `/api/v1/appointments` | List appointments |
-| POST | `/api/v1/appointments` | Book new appointment |
-| DELETE | `/api/v1/appointments/{appointment_id}` | Cancel appointment |
+| GET | `/api/v1/appointments/` | List authenticated user's appointments (all for admin) |
+| POST | `/api/v1/appointments/` | Book new appointment with slot conflict detection |
+| DELETE | `/api/v1/appointments/{appointment_id}` | Cancel appointment owned by authenticated user |
+
+### Admin Clinical Console Endpoints (Admin RBAC)
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| POST | `/api/v1/admin/token` | Exchange admin passkey for an admin-role JWT |
+| GET | `/api/v1/admin/metrics` | Live KPIs, case distribution, trend timeline, and appointments ledger |
 
 ### Voice Endpoints
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| POST | `/api/voice/transcribe` | Transcribe audio to text |
-| POST | `/api/voice/speak` | Text to speech |
-| POST | `/api/voice/chat` | Process voice conversation with LLM |
+| POST | `/api/v1/voice/transcribe` | Transcribe audio (PyAV + Google SR + Faster-Whisper fallback) |
+| POST | `/api/v1/voice/speak` | Synthesize speech via Edge-TTS (5s timeout + Web Speech fallback) |
+| POST | `/api/v1/voice/chat` | Process voice conversation with persistent per-user `PatientContext` |
 
 ### RAG Endpoints
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| POST | `/api/rag/ingest` | Ingest documents into knowledge base |
-| POST | `/api/rag/query` | Query the medical knowledge base |
-| GET | `/api/rag/sources` | Get available document sources |
+| POST | `/api/v1/rag/ingest` | Ingest documents into knowledge base |
+| POST | `/api/v1/rag/query` | Query the hybrid (ChromaDB MD5 + BM25) medical knowledge base |
+| GET | `/api/v1/rag/sources` | Get available document sources |
 
 ### MCP Endpoints
 
@@ -471,15 +478,13 @@ Full API documentation with request/response schemas is available at `/docs` whe
 ```bash
 # From the backend directory
 cd backend
-pytest
+PYTHONPATH=. pytest -v
 
-# Or run specific test categories
-pytest tests/test_auth.py -v
-pytest tests/test_rag.py -v
-pytest tests/test_voice.py -v
-pytest tests/test_reports.py -v
-pytest tests/test_appointments.py -v
+# Or run the integration test suite directly
+PYTHONPATH=. pytest tests/test_api.py -v
 ```
+
+GitHub Actions CI (`.github/workflows/ci.yml`) automatically runs `pytest -v` and `npm ci && npm run build` on every push and pull request to `main`.
 
 ### Test Coverage
 
