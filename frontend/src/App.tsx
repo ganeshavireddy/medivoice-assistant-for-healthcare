@@ -31,6 +31,9 @@ import {
 const MediVoiceDashboard = React.lazy(() =>
   import('./components/dashboard/MediVoiceDashboard').then((m) => ({ default: m.MediVoiceDashboard }))
 );
+const EvaluationDashboard = React.lazy(() =>
+  import('./pages/EvaluationDashboard').then((m) => ({ default: m.EvaluationDashboard }))
+);
 
 interface Doctor {
   id: number;
@@ -538,7 +541,7 @@ function StructuredMedicalMessage({ text, isEmergencyMsg }: { text: string; isEm
 // MAIN APPLICATION COMPONENT
 // ---------------------------------------------------------------------------
 export default function App() {
-  const [activeTab, setActiveTab] = useState<'home' | 'voice' | 'doctors' | 'reports' | 'appointments'>('home');
+  const [activeTab, setActiveTab] = useState<'home' | 'voice' | 'doctors' | 'reports' | 'appointments' | 'evaluation'>('home');
   const [language, setLanguage] = useState<'en' | 'te'>('en');
   const [backendOnline, setBackendOnline] = useState<boolean | null>(null);
 
@@ -1405,6 +1408,22 @@ export default function App() {
           >
             <Calendar size={16} /> Appointments ({appointments.length})
           </button>
+          <button
+            onClick={() => setActiveTab('evaluation')}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px',
+              padding: '8px 16px',
+              fontSize: '14px',
+              fontWeight: 500,
+              backgroundColor: activeTab === 'evaluation' ? '#ffffff' : 'transparent',
+              color: activeTab === 'evaluation' ? '#0284c7' : '#64748b',
+              boxShadow: activeTab === 'evaluation' ? '0 1px 3px rgba(0,0,0,0.08)' : 'none',
+            }}
+          >
+            <Activity size={16} /> AI Evaluation
+          </button>
         </nav>
 
         {/* Right Section: Language & Backend Status */}
@@ -1467,6 +1486,13 @@ export default function App() {
             onCancelAppointment={handleCancelAppointment}
             backendOnline={backendOnline}
           />
+          </Suspense>
+        )}
+
+        {/* TAB: AI EVALUATION DASHBOARD */}
+        {activeTab === 'evaluation' && (
+          <Suspense fallback={<div style={{ padding: '32px', textAlign: 'center', color: '#64748b' }}>Loading AI Evaluation Dashboard...</div>}>
+            <EvaluationDashboard apiHost={API_HOST} />
           </Suspense>
         )}
 
