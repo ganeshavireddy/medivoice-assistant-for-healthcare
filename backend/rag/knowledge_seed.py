@@ -135,4 +135,21 @@ CLINICAL_KNOWLEDGE_DOCUMENTS: List[Dict[str, Any]] = [
             "Safety Guidance: Complete the full prescribed antibiotic course even if you feel better after a few days, unless your prescribing doctor instructs otherwise, to prevent relapse and antibiotic resistance."
         ),
     },
+    {
+        "id": "fatty_liver_masld_lifestyle",
+        "title": "Fatty Liver (MASLD/NAFLD) & Cardiometabolic Lifestyle Guidelines",
+        "page": 32,
+        "content": (
+            "Metabolic Dysfunction-Associated Steatotic Liver Disease (Fatty Liver) & Hypertension Lifestyle Management: "
+            "1. Healthy Diet: Follow a DASH or Mediterranean-style eating pattern rich in vegetables, fruits, whole grains, legumes, "
+            "lean proteins (fish, eggs, beans), and unsaturated fats (olive oil, nuts, seeds). Reduce sodium/salt (<1,500-2,300 mg/day) "
+            "and avoid sugary drinks, sweets, refined carbohydrates, and ultra-processed foods. "
+            "2. Regular Exercise: Aim for at least 150 minutes per week of moderate aerobic activity (brisk walking, cycling, swimming) "
+            "plus muscle-strengthening exercises twice weekly. "
+            "3. Weight Management: Gradual weight loss of 5-10% of body weight substantially reduces liver fat, inflammation, and blood pressure. "
+            "4. Alcohol & Smoking: Avoid alcohol completely if you have fatty liver, and stop smoking to lower cardiovascular risk. "
+            "5. Sleep & Stress: Target 7-9 hours of quality sleep nightly and practice stress-reduction techniques. "
+            "6. Monitoring: Track home blood pressure regularly and monitor liver enzymes (ALT/AST), blood glucose, and lipids with your doctor."
+        ),
+    },
 ]

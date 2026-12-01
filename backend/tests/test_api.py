@@ -233,3 +233,21 @@ def test_medication_side_effects_retrieval_and_response(client):
     assert any("amlodipine" in s for s in sources)
     assert not any("thyroid" in s for s in sources)
 
+
+def test_multi_condition_lifestyle_blood_pressure_and_fatty_liver(client):
+    res = client.post(
+        "/api/v1/voice/chat",
+        json={"message": "What lifestyle modifications help lower high blood pressure and fatty liver?", "language": "en"},
+    )
+    assert res.status_code == 200
+    data = res.json()
+    text = data["response_text"].lower()
+    assert "high blood pressure" in text and "fatty liver" in text
+    assert "dash" in text or "mediterranean" in text
+    assert "150 minutes" in text
+    assert "5–10%" in text or "5-10%" in text
+    assert "alcohol" in text
+    sources = [c.get("source", "") for c in data.get("citations", [])]
+    assert "fatty_liver_masld_lifestyle" in sources
+    assert not any("dengue" in s or "cbc" in s for s in sources)
+

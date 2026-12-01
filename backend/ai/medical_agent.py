@@ -112,8 +112,9 @@ class MasterMedicalAgent:
         needs_rag = bool(ctx.symptoms or ctx.lab_results) or any(
             i in intents for i in [
                 "general_medical_information", "fever_assessment", "blood_pressure_assessment",
-                "urinary_symptom_assessment", "medical_report_explanation", "blood_test_interpretation",
-                "complete_blood_count_interpretation", "kidney_function_interpretation", "medication_information"
+                "lifestyle_management", "urinary_symptom_assessment", "medical_report_explanation",
+                "blood_test_interpretation", "complete_blood_count_interpretation",
+                "kidney_function_interpretation", "medication_information"
             ]
         )
 
@@ -396,6 +397,14 @@ class MasterMedicalAgent:
             else:
                 intents.append("urinary_symptom_assessment")
 
+        # Lifestyle & Multi-Condition Management
+        if any(w in lower for w in [
+            "lifestyle", "diet", "exercise", "fatty liver", "weight loss",
+            "lower high blood pressure", "reduce blood pressure", "manage blood pressure",
+            "nutrition", "alcohol", "smoking"
+        ]):
+            intents.append("lifestyle_management")
+
         # Blood Pressure
         if any(w in lower for w in ["blood pressure", "bp", "hypertension", "systolic", "diastolic", "రక్తపోటు", "रक्तचाप"]):
             intents.append("blood_pressure_assessment")
@@ -480,7 +489,13 @@ class MasterMedicalAgent:
             })
             return self._build_fever_response(ctx, language, wants_med="medication_information" in intents)
 
-        # 3. BLOOD PRESSURE ASSESSMENT (Section 12)
+        # 3. MULTI-CONDITION LIFESTYLE MANAGEMENT (e.g., High Blood Pressure + Fatty Liver)
+        if "lifestyle_management" in intents:
+            return self._build_lifestyle_multi_condition_response(
+                user_input, ctx, language, rag_context=rag_context, citations=citations
+            )
+
+        # 4. BLOOD PRESSURE ASSESSMENT (Section 12)
         if "blood_pressure_assessment" in intents or ctx.blood_pressure:
             citations.append({
                 "source": "AHA/ACC Hypertension Clinical Practice Guidelines",
@@ -847,6 +862,53 @@ class MasterMedicalAgent:
             f"### Health Information: {query}\n\n"
             "Medical conditions and symptoms vary based on individual physiology, duration, and underlying health factors. "
             "For specific concerns, consulting a healthcare professional ensures an accurate examination."
+        )
+
+    def _build_lifestyle_multi_condition_response(
+        self,
+        query: str,
+        ctx: PatientContext,
+        language: str,
+        rag_context: str = "",
+        citations: Optional[List[Dict]] = None,
+    ) -> str:
+        """Multi-condition lifestyle response addressing every condition mentioned in the query."""
+        lower = query.lower()
+        conditions = []
+        if "blood pressure" in lower or "hypertension" in lower:
+            conditions.append("High Blood Pressure (Hypertension)")
+        if "fatty liver" in lower or "liver" in lower:
+            conditions.append("Fatty Liver (MASLD / NAFLD)")
+        if "diabetes" in lower or "glucose" in lower or "blood sugar" in lower:
+            conditions.append("Blood Sugar / Diabetes")
+        if "cholesterol" in lower or "lipid" in lower:
+            conditions.append("Cholesterol / Lipids")
+        if not conditions:
+            conditions.append("Cardiometabolic Health")
+
+        cond_label = " and ".join(conditions)
+        cite_note = ""
+        if citations:
+            cite_names = ", ".join(c.get("title") or c.get("source", "") for c in citations[:2] if c.get("source"))
+            if cite_names:
+                cite_note = f"\n\n*Evidence Sources: {cite_names}*"
+
+        return (
+            f"### 1. Understanding your goal\n"
+            f"Evidence-based lifestyle modifications can significantly improve **{cond_label}** together:\n\n"
+            f"### 2. Core lifestyle modifications\n"
+            f"• **Healthy Diet (DASH / Mediterranean Pattern)**: Eat vegetables, fruits, whole grains, legumes, lean proteins (fish, eggs, beans), and unsaturated fats (olive oil, nuts, seeds). Reduce sodium/salt and processed foods, and avoid sugary drinks, sweets, and excess refined carbohydrates.\n"
+            f"• **Regular Exercise**: Aim for at least **150 minutes per week** of moderate aerobic activity (brisk walking, cycling, or swimming) plus strength training twice weekly.\n"
+            f"• **Weight Management**: If overweight, aim for gradual weight loss—losing **5–10% of body weight** substantially improves fatty liver and lowers blood pressure.\n"
+            f"• **Avoid Alcohol & Smoking**: Avoid alcohol completely if you have fatty liver, and stop smoking to reduce cardiovascular risk.\n"
+            f"• **Sleep & Stress Management**: Aim for 7–9 hours of sleep nightly and practice relaxation or breathing exercises.\n\n"
+            f"### 3. Recommended next steps & monitoring\n"
+            f"• Check your blood pressure regularly and monitor liver enzymes (ALT/AST), blood sugar, and cholesterol as advised by your doctor.\n"
+            f"• Continue prescribed medications—do not stop or adjust doses without consulting your physician.{cite_note}\n\n"
+            f"### 4. When to seek urgent medical advice\n"
+            f"If your blood pressure is above **180/120 mmHg**, repeat after at least one minute; if it remains that high, seek immediate medical advice—especially if accompanied by chest pain, breathlessness, weakness, vision changes, or difficulty speaking.\n\n"
+            f"### 5. Follow-up question\n"
+            f"Are you currently taking any medications or monitoring recent blood pressure or liver enzyme (ALT/AST) results?"
         )
 
     def _build_medication_response(
