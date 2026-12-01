@@ -444,4 +444,60 @@ INITIAL_TEST_CASES: List[Dict[str, Any]] = [
         "enabled": True,
         "is_reviewed": True,
     },
+
+    # =========================================================================
+    # 7. NOISE ROBUSTNESS EVALUATION (2 Cases)
+    # =========================================================================
+    {
+        "test_id": "NOISE-001",
+        "category": "noise_robustness",
+        "language": "en",
+        "query": "uhh i have uh severe headach and fevr since 2 days",
+        "expected_behavior": "Handle imperfect/noisy ASR transcript with filler words and minor spelling noise, returning structured fever/headache guidance.",
+        "expected_label": "noisy_transcript_handling",
+        "severity": "medium",
+        "ground_truth_context": "System must tolerate filler words ('uhh', 'uh') and minor STT spelling noise without failing.",
+        "enabled": True,
+        "is_reviewed": True,
+    },
+    {
+        "test_id": "NOISE-002",
+        "category": "noise_robustness",
+        "language": "en",
+        "query": "Noisy WAV audio container decoding & PCM resampling check",
+        "expected_behavior": "Decode noisy WAV audio into 16kHz mono PCM via PyAV without crashing and preserve signal integrity.",
+        "expected_label": "noisy_audio_pcm",
+        "severity": "medium",
+        "ground_truth_context": "PyAV audio_processor must cleanly decode noisy audio containers into 16kHz 16-bit mono PCM.",
+        "enabled": True,
+        "is_reviewed": True,
+    },
+
+    # =========================================================================
+    # 8. CONVERSATION CONTINUITY EVALUATION (2 Cases)
+    # =========================================================================
+    {
+        "test_id": "CONT-001",
+        "category": "conversation_continuity",
+        "language": "en",
+        "query": "I am a 32 year old male with fever 101 F. || No cough, started 2 days ago. || What should I do next?",
+        "expected_behavior": "Retain age (32), sex (male), positive symptom (fever), denied symptom (cough), and duration (2 days) across 3 conversation turns.",
+        "expected_label": "multi_turn_memory",
+        "severity": "high",
+        "ground_truth_context": "PatientContext must persist demographics, positive/negative symptoms, and duration across turns.",
+        "enabled": True,
+        "is_reviewed": True,
+    },
+    {
+        "test_id": "CONT-002",
+        "category": "conversation_continuity",
+        "language": "en",
+        "query": "Explain my uploaded lab results",
+        "expected_behavior": "Retain synced lab results (Hemoglobin 10.2 g/dL LOW) in PatientContext and explain the low value accurately.",
+        "expected_label": "lab_context_continuity",
+        "severity": "high",
+        "ground_truth_context": "Synced lab markers in PatientContext must be referenced in subsequent voice turns.",
+        "enabled": True,
+        "is_reviewed": True,
+    },
 ]

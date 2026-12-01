@@ -204,8 +204,11 @@ class PatientStateManager:
             if 60 <= sys_val <= 260 and 40 <= dia_val <= 160:
                 ctx.blood_pressure = f"{sys_val}/{dia_val} mmHg"
 
-        # 5. Symptom duration (e.g. since yesterday, for 3 days, past 2 weeks)
-        duration_match = re.search(r'(?:since|for|past|over the last)\s+([a-zA-Z0-9\s]+?(?:days?|weeks?|months?|hours?|yesterday|morning|night))', lower)
+        # 5. Symptom duration (e.g. since yesterday, for 3 days, past 2 weeks, started 2 days ago)
+        duration_match = re.search(
+            r'(?:since|for|past|over the last|started)\s+([a-zA-Z0-9\s]+?(?:days?|weeks?|months?|hours?|yesterday|morning|night)(?:\s+ago)?)',
+            lower,
+        )
         if duration_match:
             ctx.symptom_duration = duration_match.group(0).strip()
 
