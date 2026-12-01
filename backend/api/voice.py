@@ -4,18 +4,23 @@ MediVoice AI - Voice API Endpoints
 Handles speech-to-text, text-to-speech, and voice conversation flow with Edge-TTS and Whisper.
 """
 
-from fastapi import APIRouter, UploadFile, File, Form, WebSocket, BackgroundTasks, Response, HTTPException, Query
+from fastapi import APIRouter, UploadFile, File, Form, WebSocket, BackgroundTasks, Response, HTTPException, Query, Depends
 from fastapi.responses import FileResponse, StreamingResponse
 from schemas import TranscribeRequest, TranscribeResponse, SpeakRequest, SpeakResponse, VoiceChatRequest, VoiceChatResponse
 from config import settings, API_V1_PREFIX
 from ai.medical_agent import medical_agent
+from security import get_optional_user
+from database import SessionLocal, ConsultationLog
+import hashlib
 import os
+import time
 import uuid
 import tempfile
 import asyncio
 import re
 import io
 import logging
+from typing import Optional, Dict, Any
 
 logger = logging.getLogger(__name__)
 
@@ -300,18 +305,44 @@ async def get_audio_file(filename: str):
 async def voice_chat(
     request: dict,
     background_tasks: BackgroundTasks,
+    current_user: Optional[Dict[str, Any]] = Depends(get_optional_user),
 ):
-    """Process voice conversation with Master Medical Agent."""
+    """Process voice conversation with Master Medical Agent (isolated per user/session)."""
     user_message = request.get("message", "")
     language = request.get("language", "en")
-    user_id = int(request.get("user_id", 1))
 
+    if current_user and current_user.get("id"):
+        user_id = int(current_user["id"])
+    elif request.get("session_id"):
+        sid = str(request["session_id"])
+        user_id = 100000 + (int(hashlib.md5(sid.encode("utf-8")).hexdigest()[:8], 16) % 900000)
+    else:
+        user_id = int(request.get("user_id", 1))
+
+    started = time.perf_counter()
     try:
         result = await medical_agent.process_user_input(
             user_id=user_id,
             user_input=user_message,
             language=language,
         )
+        elapsed_ms = max(1, int((time.perf_counter() - started) * 1000))
+        try:
+            intents = result.get("intents") or (result.get("intent") or {}).get("intents") or []
+            specialty = "Emergency" if result.get("is_emergency") else (
+                intents[0].replace("_", " ").title() if intents else "General Practice"
+            )
+            with SessionLocal() as db:
+                db.add(ConsultationLog(
+                    patient_id=user_id,
+                    specialty=specialty[:100],
+                    is_emergency=bool(result.get("is_emergency", False)),
+                    response_time_ms=elapsed_ms,
+                ))
+                db.commit()
+        except Exception:
+            pass
+
         return {
             "response_text": result.get("response_text", f"Processed: {user_message}"),
             "language": language,

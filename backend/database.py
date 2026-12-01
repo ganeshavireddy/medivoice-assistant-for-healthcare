@@ -164,6 +164,28 @@ class Department(Base):
     description = Column(Text, nullable=True)
 
 
+class PatientSessionState(Base):
+    """Persisted patient conversation memory & extracted clinical state."""
+    __tablename__ = "patient_states"
+
+    id = Column(Integer, primary_key=True, index=True)
+    patient_id = Column(Integer, unique=True, nullable=False, index=True)
+    context_json = Column(Text, nullable=False, default="{}")
+    updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
+
+
+class ConsultationLog(Base):
+    """Persisted consultation telemetry for Admin Clinical Console metrics."""
+    __tablename__ = "consultation_logs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    patient_id = Column(Integer, nullable=False, index=True)
+    specialty = Column(String(100), default="General Practice", nullable=False)
+    is_emergency = Column(Boolean, default=False)
+    response_time_ms = Column(Integer, default=0)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
 # ============================================================================
 # DATABASE UTILITIES
 # ============================================================================

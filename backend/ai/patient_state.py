@@ -11,6 +11,7 @@ Maintains structured persistent context across conversation turns:
 - Question tracking to prevent asking repetitive questions
 """
 
+import json
 import re
 import logging
 from typing import Optional, Dict, Any, List
@@ -67,25 +68,100 @@ class PatientContext:
             "pending_questions": list(self.pending_questions),
             "emergency_indicators": list(self.emergency_indicators),
             "conversation_summary": self.conversation_summary,
+            "turns": list(self.turns),
         }
+
+    @classmethod
+    def from_dict(cls, patient_id: int, data: Dict[str, Any]) -> "PatientContext":
+        """Restore PatientContext from a persisted dictionary."""
+        ctx = cls(patient_id)
+        ctx.age = data.get("age")
+        ctx.sex = data.get("sex")
+        ctx.symptoms = list(data.get("symptoms") or [])
+        ctx.negative_symptoms = list(data.get("negative_symptoms") or [])
+        ctx.symptom_duration = data.get("symptom_duration")
+        ctx.severity = data.get("severity")
+        ctx.temperature = data.get("temperature")
+        ctx.blood_pressure = data.get("blood_pressure")
+        ctx.heart_rate = data.get("heart_rate")
+        ctx.medical_history = list(data.get("medical_history") or [])
+        ctx.current_medications = list(data.get("current_medications") or [])
+        ctx.allergies = list(data.get("allergies") or [])
+        ctx.lab_results = list(data.get("lab_results") or [])
+        ctx.previous_questions = list(data.get("previous_questions") or [])
+        ctx.answered_questions = list(data.get("answered_questions") or [])
+        ctx.pending_questions = list(data.get("pending_questions") or [])
+        ctx.emergency_indicators = list(data.get("emergency_indicators") or [])
+        ctx.conversation_summary = data.get("conversation_summary") or ""
+        ctx.turns = list(data.get("turns") or [])
+        return ctx
 
 
 class PatientStateManager:
-    """Manages active conversation states for patients."""
+    """Manages active conversation states for patients with DB persistence."""
 
     def __init__(self):
         self._states: Dict[int, PatientContext] = {}
 
+    def _load_from_db(self, patient_id: int) -> Optional[PatientContext]:
+        try:
+            from database import SessionLocal, PatientSessionState
+            with SessionLocal() as db:
+                row = db.query(PatientSessionState).filter(PatientSessionState.patient_id == patient_id).first()
+                if row and row.context_json:
+                    return PatientContext.from_dict(patient_id, json.loads(row.context_json))
+        except Exception as e:
+            logger.debug(f"DB load patient state notice: {e}")
+        return None
+
+    def _save_to_db(self, ctx: PatientContext) -> None:
+        try:
+            from database import SessionLocal, PatientSessionState
+            payload = json.dumps(ctx.to_dict())
+            with SessionLocal() as db:
+                row = db.query(PatientSessionState).filter(PatientSessionState.patient_id == ctx.patient_id).first()
+                if row:
+                    row.context_json = payload
+                    row.updated_at = datetime.utcnow()
+                else:
+                    db.add(PatientSessionState(patient_id=ctx.patient_id, context_json=payload))
+                db.commit()
+        except Exception as e:
+            logger.debug(f"DB save patient state notice: {e}")
+
     def get_context(self, patient_id: int) -> PatientContext:
-        """Get or initialize context for patient."""
+        """Get or initialize context for patient (backed by DB)."""
         if patient_id not in self._states:
-            self._states[patient_id] = PatientContext(patient_id)
+            loaded = self._load_from_db(patient_id)
+            self._states[patient_id] = loaded if loaded else PatientContext(patient_id)
         return self._states[patient_id]
 
     def reset_context(self, patient_id: int) -> PatientContext:
         """Clear patient context for a new session."""
-        self._states[patient_id] = PatientContext(patient_id)
-        return self._states[patient_id]
+        ctx = PatientContext(patient_id)
+        self._states[patient_id] = ctx
+        self._save_to_db(ctx)
+        return ctx
+
+    def add_lab_results(self, patient_id: int, parameters: List[Dict[str, Any]]) -> PatientContext:
+        """Merge parsed lab report parameters into patient context and persist."""
+        ctx = self.get_context(patient_id)
+        for p in parameters:
+            name = p.get("name") or p.get("marker_key")
+            if not name:
+                continue
+            entry = {
+                "test_name": name,
+                "value": p.get("value"),
+                "unit": p.get("unit", ""),
+                "status": p.get("status", "NORMAL"),
+                "reference_range": p.get("reference_range", ""),
+            }
+            ctx.lab_results = [x for x in ctx.lab_results if x.get("test_name") != name]
+            ctx.lab_results.append(entry)
+        ctx.last_updated = datetime.utcnow()
+        self._save_to_db(ctx)
+        return ctx
 
     def update_from_message(self, patient_id: int, user_message: str) -> PatientContext:
         """Extract structured medical information from patient message."""
@@ -205,12 +281,16 @@ class PatientStateManager:
                 ctx.current_medications.append(med)
 
         ctx.last_updated = datetime.utcnow()
+        self._save_to_db(ctx)
         return ctx
 
     def record_turn(self, patient_id: int, user_message: str, assistant_message: str):
-        """Record conversation turn."""
+        """Record conversation turn and persist."""
         ctx = self.get_context(patient_id)
         ctx.turns.append({"user": user_message, "assistant": assistant_message})
+        if len(ctx.turns) > 50:
+            ctx.turns = ctx.turns[-50:]
+        self._save_to_db(ctx)
 
 
 patient_state_manager = PatientStateManager()

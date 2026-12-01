@@ -1,7 +1,7 @@
 """
 MediVoice AI - Security Module
 
-Handles password hashing, JWT tokens, and authorization.
+Handles password hashing, JWT tokens, and database-backed authorization.
 """
 
 import hashlib
@@ -11,12 +11,14 @@ from jose import JWTError, jwt
 from typing import Optional, Dict, Any, List
 from fastapi import Depends, HTTPException, status
 from fastapi.security import OAuth2PasswordBearer
-from config import API_V1_PREFIX
 
-# OAuth2 scheme
+from config import API_V1_PREFIX, SECRET_KEY, ALGORITHM, ACCESS_TOKEN_EXPIRE_MINUTES
+
+# OAuth2 schemes
 oauth2_scheme = OAuth2PasswordBearer(tokenUrl=f"{API_V1_PREFIX}/auth/login")
+oauth2_scheme_optional = OAuth2PasswordBearer(tokenUrl=f"{API_V1_PREFIX}/auth/login", auto_error=False)
 
-# Password hashing
+
 def hash_password(password: str) -> str:
     """Hash a password using SHA-256 with salt."""
     salt = secrets.token_hex(16)
@@ -34,23 +36,12 @@ def verify_password(password: str, hashed: str) -> bool:
         return False
 
 
-# JWT token management
-SECRET_KEY = "change-this-in-production"  # Should come from environment
-ALGORITHM = "HS256"
-ACCESS_TOKEN_EXPIRE_MINUTES = 30
-
-
-def create_access_token(data: Dict[str, str], expires_delta: Optional[timedelta] = None) -> str:
+def create_access_token(data: Dict[str, Any], expires_delta: Optional[timedelta] = None) -> str:
     """Create a JWT access token."""
     to_encode = data.copy()
-    if expires_delta:
-        expire = datetime.utcnow() + expires_delta
-    else:
-        expire = datetime.utcnow() + timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES)
-
+    expire = datetime.utcnow() + (expires_delta or timedelta(minutes=ACCESS_TOKEN_EXPIRE_MINUTES))
     to_encode.update({"exp": expire})
-    encoded_jwt = jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
-    return encoded_jwt
+    return jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
 
 
 def decode_token(token: str) -> Optional[Dict[str, Any]]:
@@ -59,6 +50,7 @@ def decode_token(token: str) -> Optional[Dict[str, Any]]:
         payload = jwt.decode(token, SECRET_KEY, algorithms=[ALGORITHM])
         return {
             "username": payload.get("sub"),
+            "role": payload.get("role"),
             "expires": payload.get("exp"),
             "iat": payload.get("iat"),
         }
@@ -66,38 +58,57 @@ def decode_token(token: str) -> Optional[Dict[str, Any]]:
         return None
 
 
-# Authorization dependencies (for FastAPI)
-def get_current_user(
-    token: str = Depends(oauth2_scheme)
-) -> Optional[Dict[str, Any]]:
-    """Get current authenticated user from JWT token."""
+def _resolve_user_from_token(token: Optional[str]) -> Optional[Dict[str, Any]]:
+    if not token:
+        return None
     payload = decode_token(token)
-    if payload is None:
+    if not payload or not payload.get("username"):
         return None
 
-    username: str = payload.get("sub")
-    if username is None:
-        return None
+    from database import SessionLocal, User
+    username = payload["username"]
+    with SessionLocal() as db:
+        user = db.query(User).filter(User.username == username).first()
+        if not user or not user.is_active:
+            return None
+        return {
+            "id": user.id,
+            "username": user.username,
+            "email": user.email,
+            "full_name": user.full_name,
+            "role": user.role,
+            "type": "authenticated",
+        }
 
-    return {"username": username, "type": "authenticated", "role": "patient"}
+
+def get_optional_user(
+    token: Optional[str] = Depends(oauth2_scheme_optional),
+) -> Optional[Dict[str, Any]]:
+    """Return authenticated user dict if a valid bearer token is provided, else None."""
+    return _resolve_user_from_token(token)
 
 
-def require_role(
-    allowed_roles: List[str]
-):
+def get_current_user(
+    token: str = Depends(oauth2_scheme),
+) -> Dict[str, Any]:
+    """Require a valid JWT token and return the authenticated user."""
+    user = _resolve_user_from_token(token)
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Could not validate credentials",
+            headers={"WWW-Authenticate": "Bearer"},
+        )
+    return user
+
+
+def require_role(allowed_roles: List[str]):
     """Dependency to require specific user role."""
-    def role_checker(current_user: Dict = Depends(get_current_user)):
-        if not current_user or current_user.get("type") != "authenticated":
-            raise HTTPException(
-                status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="Authentication required"
-            )
-
+    def role_checker(current_user: Dict[str, Any] = Depends(get_current_user)):
         if current_user.get("role") not in allowed_roles:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail=f"Required role: {', '.join(allowed_roles)}"
+                detail=f"Required role: {', '.join(allowed_roles)}",
             )
-
         return current_user
     return role_checker

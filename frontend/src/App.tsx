@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, Suspense } from 'react';
 import {
   Mic,
   MicOff,
@@ -28,7 +28,9 @@ import {
   Square,
   Home,
 } from 'lucide-react';
-import { MediVoiceDashboard } from './components/dashboard/MediVoiceDashboard';
+const MediVoiceDashboard = React.lazy(() =>
+  import('./components/dashboard/MediVoiceDashboard').then((m) => ({ default: m.MediVoiceDashboard }))
+);
 
 interface Doctor {
   id: number;
@@ -622,10 +624,43 @@ export default function App() {
     }
   };
 
+  // Fetch or provision persistent JWT token for authenticated patient isolation
+  const ensureAuthToken = async (): Promise<string | null> => {
+    const existing = localStorage.getItem('medivoice_token');
+    if (existing) return existing;
+    try {
+      const uid = localStorage.getItem('medivoice_uid') || Math.random().toString(36).slice(2, 10);
+      localStorage.setItem('medivoice_uid', uid);
+      const res = await fetch(`${API_BASE}/auth/register`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: `patient_${uid}@medivoice.local`,
+          username: `patient_${uid}`,
+          full_name: 'MediVoice Patient',
+          password: `mv_${uid}_pass`,
+          role: 'patient',
+        }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.access_token) {
+          localStorage.setItem('medivoice_token', data.access_token);
+          return data.access_token;
+        }
+      }
+    } catch (e) {
+      console.debug('Auth token notice:', e);
+    }
+    return null;
+  };
+
   // Fetch appointments
   const fetchAppointments = async () => {
     try {
-      const res = await fetch(`${API_BASE}/appointments/`);
+      const token = await ensureAuthToken();
+      const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
+      const res = await fetch(`${API_BASE}/appointments/`, { headers });
       if (res.ok) {
         const data = await res.json();
         setAppointments(data);
@@ -795,10 +830,16 @@ export default function App() {
     setIsProcessing(true);
 
     try {
+      const token = await ensureAuthToken();
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      };
+      const sessionId = localStorage.getItem('medivoice_uid') || 'default';
       const res = await fetch(`${API_BASE}/voice/chat`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: text, language }),
+        headers,
+        body: JSON.stringify({ message: text, language, session_id: sessionId }),
       });
 
       if (res.ok) {
@@ -1198,9 +1239,13 @@ export default function App() {
     if (!bookingDoctorId || !appointmentTime) return;
 
     try {
+      const token = await ensureAuthToken();
       const res = await fetch(`${API_BASE}/appointments/`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
         body: JSON.stringify({
           doctor_id: bookingDoctorId,
           appointment_time: appointmentTime,
@@ -1224,7 +1269,9 @@ export default function App() {
 
   const handleCancelAppointment = async (id: number) => {
     try {
-      const res = await fetch(`${API_BASE}/appointments/${id}`, { method: 'DELETE' });
+      const token = await ensureAuthToken();
+      const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
+      const res = await fetch(`${API_BASE}/appointments/${id}`, { method: 'DELETE', headers });
       if (res.ok) {
         fetchAppointments();
       }
@@ -1409,7 +1456,8 @@ export default function App() {
       <main style={{ flex: 1, padding: '20px 24px', maxWidth: '1250px', margin: '0 auto', width: '100%' }}>
         {/* TAB 0: HOME CLINICAL DASHBOARD */}
         {activeTab === 'home' && (
-          <MediVoiceDashboard
+          <Suspense fallback={<div style={{ padding: '32px', textAlign: 'center', color: '#64748b' }}>Loading MediVoice Dashboard...</div>}>
+            <MediVoiceDashboard
             language={language}
             appointments={appointments}
             doctors={doctors}
@@ -1419,6 +1467,7 @@ export default function App() {
             onCancelAppointment={handleCancelAppointment}
             backendOnline={backendOnline}
           />
+          </Suspense>
         )}
 
         {/* TAB 1: VOICE ASSISTANT */}

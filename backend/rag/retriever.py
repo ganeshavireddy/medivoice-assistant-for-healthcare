@@ -5,6 +5,7 @@ Handles query embedding generation, ChromaDB vector store retrieval,
 and clinical hybrid search to ensure evidence-grounded medical answers.
 """
 
+import hashlib
 import math
 import re
 import logging
@@ -33,8 +34,8 @@ class FastClinicalEmbeddingFunction:
             vec = [0.0] * self.dim
             tokens = re.findall(r"\b[a-zA-Z0-9_\-\.]{2,}\b", text.lower())
             for t in tokens:
-                # Deterministic hash bucket
-                h = abs(hash(t)) % self.dim
+                # Deterministic MD5 hash bucket (consistent across process restarts)
+                h = int(hashlib.md5(t.encode("utf-8")).hexdigest(), 16) % self.dim
                 vec[h] += 1.0
             norm = math.sqrt(sum(x * x for x in vec)) or 1.0
             embeddings.append([x / norm for x in vec])

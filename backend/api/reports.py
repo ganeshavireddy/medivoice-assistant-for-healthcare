@@ -4,6 +4,8 @@ MediVoice AI - Medical Report API Endpoints
 Handles medical report upload, extraction, and clinical lab test analysis.
 """
 
+import io
+import json
 import os
 import re
 import uuid
@@ -16,6 +18,8 @@ from sqlalchemy.orm import Session
 from database import SessionLocal, MedicalReport, get_db
 from schemas import MedicalReportResponse
 from config import settings, API_V1_PREFIX
+from security import get_optional_user
+from ai.patient_state import patient_state_manager
 
 router = APIRouter(prefix=f"{API_V1_PREFIX}/reports", tags=["Medical Reports"])
 
@@ -93,11 +97,13 @@ def parse_lab_parameters_from_text(text: str) -> List[Dict[str, Any]]:
 @router.post("/upload")
 async def upload_medical_report(
     file: UploadFile = File(...),
+    current_user: Optional[Dict[str, Any]] = Depends(get_optional_user),
     db: Session = Depends(get_db),
 ):
-    """Upload a medical laboratory report and extract parameters."""
+    """Upload a medical laboratory report (PDF/TXT/DOC) and extract parameters."""
     file_ext = file.filename.rsplit(".", 1)[-1].lower() if "." in file.filename else ""
     content = await file.read()
+    patient_id = int(current_user["id"]) if current_user and current_user.get("id") else 1
 
     # Save file
     file_id = str(uuid.uuid4())
@@ -107,14 +113,26 @@ async def upload_medical_report(
     with open(file_path, "wb") as f:
         f.write(content)
 
-    # Attempt text extraction
+    # Extract text (pdfplumber for PDFs, UTF-8 decode for text files)
     extracted_text = ""
-    try:
-        extracted_text = content.decode("utf-8", errors="ignore")
-    except Exception:
-        extracted_text = ""
+    if file_ext == "pdf":
+        try:
+            import pdfplumber
+            with pdfplumber.open(io.BytesIO(content)) as pdf:
+                extracted_text = "\n".join(page.extract_text() or "" for page in pdf.pages)
+        except Exception:
+            extracted_text = ""
+    if not extracted_text:
+        try:
+            extracted_text = content.decode("utf-8", errors="ignore")
+        except Exception:
+            extracted_text = ""
 
     parsed_parameters = parse_lab_parameters_from_text(extracted_text)
+
+    # Push extracted biomarkers into PatientContext so Voice AI can reference them
+    if parsed_parameters:
+        patient_state_manager.add_lab_results(patient_id, parsed_parameters)
 
     # Build clinical summary
     if parsed_parameters:
@@ -131,13 +149,14 @@ async def upload_medical_report(
     try:
         db_report = MedicalReport(
             id=file_id,
-            patient_id=1,
+            patient_id=patient_id,
             filename=file.filename,
             file_path=file_path,
             file_type=file_ext,
             file_size=len(content),
             upload_date=datetime.utcnow(),
             status="processed",
+            extracted_data=json.dumps(parsed_parameters),
         )
         db.add(db_report)
         db.commit()

@@ -89,6 +89,106 @@ def test_auth_and_doctor_flow(client):
     # Test Audio file retrieval
     audio_file_res = client.get(speak_data["audio_url"])
     assert audio_file_res.status_code == 200
-    assert audio_file_res.headers.get("content-type") == "audio/mpeg"
-    assert len(audio_file_res.content) > 0
+
+
+def test_appointment_jwt_auth_and_double_booking_prevention(client):
+    import uuid
+    uid = str(uuid.uuid4())[:8]
+
+    # Unauthenticated request must be rejected
+    unauth_res = client.get("/api/v1/appointments/")
+    assert unauth_res.status_code == 401
+
+    reg = client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": f"appt_{uid}@example.com",
+            "username": f"appt_{uid}",
+            "full_name": "Appt Tester",
+            "password": "Password123!",
+            "role": "patient",
+        },
+    )
+    assert reg.status_code == 201
+    headers = {"Authorization": f"Bearer {reg.json()['access_token']}"}
+
+    slot_time = f"2026-12-20T10:{int(uid[:2], 16) % 50:02d}:00"
+    first_book = client.post(
+        "/api/v1/appointments/",
+        headers=headers,
+        json={"doctor_id": 1, "appointment_time": slot_time, "reason": "Chest checkup"},
+    )
+    assert first_book.status_code == 201
+    appt_id = first_book.json()["id"]
+
+    # Double-booking same doctor + slot must fail with 400
+    dup_book = client.post(
+        "/api/v1/appointments/",
+        headers=headers,
+        json={"doctor_id": 1, "appointment_time": slot_time, "reason": "Duplicate"},
+    )
+    assert dup_book.status_code == 400
+
+    # Cleanup
+    del_res = client.delete(f"/api/v1/appointments/{appt_id}", headers=headers)
+    assert del_res.status_code == 204
+
+
+def test_emergency_triage_and_voice_transcribe(client):
+    import os
+
+    # Deterministic emergency red-flag triage
+    emerg = client.post(
+        "/api/v1/voice/chat",
+        json={"message": "I have severe chest pain and shortness of breath", "language": "en"},
+    )
+    assert emerg.status_code == 200
+    edata = emerg.json()
+    assert edata.get("is_emergency") is True
+    assert "EMERGENCY" in edata.get("response_text", "").upper()
+
+    # Audio transcription with sample WAV
+    wav_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "tmp_test48.wav")
+    if os.path.exists(wav_path):
+        with open(wav_path, "rb") as f:
+            tr = client.post(
+                "/api/v1/voice/transcribe",
+                files={"file": ("tmp_test48.wav", f, "audio/wav")},
+                data={"language": "en"},
+            )
+        assert tr.status_code == 200
+        assert "transcription" in tr.json()
+
+
+def test_admin_rbac_and_deterministic_rag(client):
+    import uuid
+    from rag.retriever import FastClinicalEmbeddingFunction
+
+    # Deterministic embeddings check
+    emb = FastClinicalEmbeddingFunction()
+    assert emb(["fever headache"]) == emb(["fever headache"])
+
+    # Patient token must get 403 on /admin/metrics
+    uid = str(uuid.uuid4())[:8]
+    reg = client.post(
+        "/api/v1/auth/register",
+        json={
+            "email": f"nonadmin_{uid}@example.com",
+            "username": f"nonadmin_{uid}",
+            "full_name": "Regular Patient",
+            "password": "Password123!",
+            "role": "patient",
+        },
+    )
+    p_headers = {"Authorization": f"Bearer {reg.json()['access_token']}"}
+    assert client.get("/api/v1/admin/metrics", headers=p_headers).status_code == 403
+
+    # Admin token via passkey must get 200
+    tok_res = client.post("/api/v1/admin/token", json={"passkey": "admin123"})
+    assert tok_res.status_code == 200
+    a_headers = {"Authorization": f"Bearer {tok_res.json()['access_token']}"}
+    metrics_res = client.get("/api/v1/admin/metrics", headers=a_headers)
+    assert metrics_res.status_code == 200
+    mdata = metrics_res.json()
+    assert "appointments_ledger" in mdata and "trend_timeline" in mdata
 

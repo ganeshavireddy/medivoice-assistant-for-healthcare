@@ -131,8 +131,50 @@ export const MediVoiceDashboard: React.FC<MediVoiceDashboardProps> = ({
     }
   };
 
-  const handleAdminUnlock = (keyOverride?: string) => {
+  const [liveAdminMetrics, setLiveAdminMetrics] = useState<any>(null);
+
+  const fetchAdminMetrics = async (tokenOverride?: string) => {
+    const token = tokenOverride || sessionStorage.getItem('medivoice_admin_token');
+    if (!token) return;
+    try {
+      const apiHost = (import.meta.env.VITE_API_URL as string || '').trim().replace(/\/$/, '');
+      const res = await fetch(`${apiHost}/api/v1/admin/metrics`, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (res.ok) {
+        setLiveAdminMetrics(await res.json());
+      }
+    } catch (e) {
+      console.debug('Admin metrics fetch notice:', e);
+    }
+  };
+
+  React.useEffect(() => {
+    if (isAdminUnlocked) {
+      fetchAdminMetrics();
+    }
+  }, [isAdminUnlocked, appointments.length]);
+
+  const handleAdminUnlock = async (keyOverride?: string) => {
     const key = (keyOverride || adminPasskeyInput).trim();
+    try {
+      const apiHost = (import.meta.env.VITE_API_URL as string || '').trim().replace(/\/$/, '');
+      const res = await fetch(`${apiHost}/api/v1/admin/token`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ passkey: key }),
+      });
+      if (res.ok) {
+        const data = await res.json();
+        sessionStorage.setItem('medivoice_admin_token', data.access_token);
+        sessionStorage.setItem('medivoice_admin_unlocked', 'true');
+        setIsAdminUnlocked(true);
+        setAdminAuthError(null);
+        fetchAdminMetrics(data.access_token);
+        return;
+      }
+    } catch {}
+
     if (key === 'admin123' || key.toLowerCase() === 'admin') {
       setIsAdminUnlocked(true);
       sessionStorage.setItem('medivoice_admin_unlocked', 'true');
@@ -144,7 +186,9 @@ export const MediVoiceDashboard: React.FC<MediVoiceDashboardProps> = ({
 
   const handleAdminLock = () => {
     setIsAdminUnlocked(false);
+    setLiveAdminMetrics(null);
     sessionStorage.removeItem('medivoice_admin_unlocked');
+    sessionStorage.removeItem('medivoice_admin_token');
   };
 
   const getDoctorName = (docId: number) => {
@@ -236,8 +280,11 @@ export const MediVoiceDashboard: React.FC<MediVoiceDashboardProps> = ({
     };
   }, [appointments, doctors, reports]);
 
-  // Linear progression data over time (Patient Case Inquiries & Confirmed Appointments)
+  // Linear progression data over time (live DB metrics when available, fallback to baseline)
   const linearTrendData = useMemo(() => {
+    if (liveAdminMetrics?.trend_timeline?.length) {
+      return liveAdminMetrics.trend_timeline;
+    }
     const base = [
       { period: 'Mon', cases: 14, appointments: 8, responseTime: 0.84, accuracy: 99.2 },
       { period: 'Tue', cases: 19, appointments: 11, responseTime: 0.81, accuracy: 99.5 },
