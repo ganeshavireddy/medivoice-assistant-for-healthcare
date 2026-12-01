@@ -109,7 +109,7 @@ class MasterMedicalAgent:
         # Step 7 & 8: RAG Retrieval for medical intents
         rag_context = ""
         citations = []
-        needs_rag = any(
+        needs_rag = bool(ctx.symptoms or ctx.lab_results) or any(
             i in intents for i in [
                 "general_medical_information", "fever_assessment", "blood_pressure_assessment",
                 "urinary_symptom_assessment", "medical_report_explanation", "blood_test_interpretation",
@@ -147,7 +147,9 @@ class MasterMedicalAgent:
         if llm_response:
             final_text = llm_response
         else:
-            final_text = self._clinical_grounded_response(user_text, ctx, intents, language, mcp_result, citations)
+            final_text = self._clinical_grounded_response(
+                user_text, ctx, intents, language, mcp_result, citations, rag_context=rag_context
+            )
 
         # Step 10: Validate Safety & Consistency
         final_text = self._validate_clinical_consistency(final_text, ctx, language)
@@ -450,6 +452,7 @@ class MasterMedicalAgent:
         language: str,
         mcp_result: Optional[Any],
         citations: List[Dict],
+        rag_context: str = "",
     ) -> str:
         """Construct structured, evidence-grounded response adhering to Section 15."""
         lower = user_input.lower()
@@ -498,8 +501,8 @@ class MasterMedicalAgent:
         if "general_medical_information" in intents:
             return self._build_general_info_response(user_input, language)
 
-        # Default multi-turn conversation response
-        return self._build_default_response(user_input, ctx, language)
+        # Default multi-turn conversation response (5-part grounded structure)
+        return self._build_default_response(user_input, ctx, language, rag_context=rag_context, citations=citations)
 
     # -------------------------------------------------------------------------
     # CLINICAL MODULE: URINARY SYMPTOMS (Section 11)
@@ -723,9 +726,18 @@ class MasterMedicalAgent:
             name = lab.get("test_name")
             val = lab.get("value")
             unit = lab.get("unit", "")
+            status_flag = lab.get("status")
+            ref_range = lab.get("reference_range")
             interpretation = ""
 
-            if name == "Hemoglobin":
+            if status_flag and ref_range:
+                if status_flag == "HIGH":
+                    interpretation = f"Elevated above standard reference range ({ref_range}). Discuss this finding with your physician."
+                elif status_flag == "LOW":
+                    interpretation = f"Below standard reference range ({ref_range}). Clinical follow-up is recommended."
+                else:
+                    interpretation = f"Within standard reference range ({ref_range})."
+            elif name == "Hemoglobin":
                 if val < 12.0:
                     interpretation = "Below typical adult reference range (Normal: 12.0–17.5 g/dL depending on sex/age). May indicate anemia requiring evaluation."
                 else:
@@ -740,6 +752,8 @@ class MasterMedicalAgent:
                     interpretation = "Above typical reference baseline (Normal: 0.6–1.2 mg/dL). Requires clinical assessment of hydration, renal filtration, and medications."
                 else:
                     interpretation = "Within normal reference baseline."
+            else:
+                interpretation = "Recorded in your clinical profile for physician review."
 
             results_lines.append(f"• **{name}**: {val} {unit}\n  - *Interpretation*: {interpretation}")
 
@@ -808,25 +822,60 @@ class MasterMedicalAgent:
             "For specific concerns, consulting a healthcare professional ensures an accurate examination."
         )
 
-    def _build_default_response(self, user_text: str, ctx: PatientContext, language: str) -> str:
-        """Grounded multi-turn response incorporating all known patient memory."""
+    def _build_default_response(
+        self,
+        user_text: str,
+        ctx: PatientContext,
+        language: str,
+        rag_context: str = "",
+        citations: Optional[List[Dict]] = None,
+    ) -> str:
+        """Grounded 5-part clinical response incorporating patient memory and RAG evidence."""
         known_facts = []
         if ctx.age:
-            known_facts.append(f"age: {ctx.age}")
+            known_facts.append(f"Age: {ctx.age}")
         if ctx.sex:
-            known_facts.append(f"sex: {ctx.sex}")
+            known_facts.append(f"Sex: {ctx.sex}")
         if ctx.symptoms:
-            known_facts.append(f"symptoms: {', '.join(ctx.symptoms)}")
+            known_facts.append(f"Reported symptoms: {', '.join(ctx.symptoms)}")
         if ctx.negative_symptoms:
-            known_facts.append(f"absent symptoms: {', '.join(ctx.negative_symptoms)}")
+            known_facts.append(f"Denied symptoms: {', '.join(ctx.negative_symptoms)}")
+        if ctx.symptom_duration:
+            known_facts.append(f"Duration: {ctx.symptom_duration}")
+        if ctx.lab_results:
+            labs = ", ".join(f"{l.get('test_name')}: {l.get('value')} {l.get('unit', '')}".strip() for l in ctx.lab_results[:4])
+            known_facts.append(f"Lab markers: {labs}")
 
-        summary = "; ".join(known_facts) if known_facts else "your recent health concerns"
+        summary = "; ".join(known_facts) if known_facts else f"your inquiry (\"{user_text[:80]}\")"
+
+        evidence_line = (
+            rag_context.strip().split("\n")[0][:280]
+            if rag_context and rag_context.strip()
+            else "Symptoms can stem from viral, inflammatory, metabolic, or lifestyle-related causes depending on severity, onset, and medical history."
+        )
+        cite_note = ""
+        if citations:
+            src = citations[0].get("source") or "Clinical Reference Knowledge Base"
+            cite_note = f" (Source: {src})"
+
+        followup = (
+            "How long have these symptoms been present, and are you currently taking any medications?"
+            if not ctx.symptom_duration
+            else "Have your symptoms been worsening, stable, or improving over time?"
+        )
 
         return (
-            f"### Continuing your consultation\n\n"
-            f"I have noted your information ({summary}).\n\n"
-            "How can I assist you further? You can share additional symptoms, ask about laboratory tests, "
-            "or explore our Doctor Directory to connect with a hospital specialist."
+            f"### 1. Understanding your symptoms\n"
+            f"I have reviewed {summary}.\n\n"
+            f"### 2. Possible explanations\n"
+            f"{evidence_line}{cite_note}\n\n"
+            f"### 3. Recommended next steps\n"
+            f"• Monitor your symptoms, stay hydrated, and rest.\n"
+            f"• Share any relevant medical reports in the **Reports** tab or schedule a consultation in **Appointments**.\n\n"
+            f"### 4. When to seek urgent help\n"
+            f"Seek immediate emergency care (**112 / 108 / 911**) if you experience chest pain, difficulty breathing, sudden weakness, confusion, or severe worsening.\n\n"
+            f"### 5. Follow-up question\n"
+            f"{followup}"
         )
 
     # =========================================================================
@@ -835,6 +884,10 @@ class MasterMedicalAgent:
 
     def _build_master_system_prompt(self, language: str, intents: List[str], ctx: PatientContext, citations: List[Dict]) -> str:
         """Master system prompt adhering strictly to Master System Prompt Section 1 & 2."""
+        lab_summary = ", ".join(
+            f"{l.get('test_name')}: {l.get('value')} {l.get('unit', '')}".strip()
+            for l in ctx.lab_results
+        ) or "None"
         return (
             "You are MediVoice AI, a multilingual, voice-enabled medical information and patient-assistance assistant.\n"
             f"Current Target Language: {language}\n"
@@ -846,13 +899,15 @@ class MasterMedicalAgent:
             f"• Denied (Negative) Symptoms: {', '.join(ctx.negative_symptoms) or 'None'}\n"
             f"• Duration: {ctx.symptom_duration or 'Unknown'}\n"
             f"• Blood Pressure: {ctx.blood_pressure or 'Unknown'}\n"
-            f"• Temperature: {ctx.temperature or 'Unknown'}\n\n"
+            f"• Temperature: {ctx.temperature or 'Unknown'}\n"
+            f"• Lab Results: {lab_summary}\n\n"
             "CRITICAL OPERATING RULES:\n"
             "1. NEVER ask for information that already exists in the patient context above.\n"
             "2. NEVER prescribe prescription-only medications or specific antibiotic courses.\n"
             "3. NEVER suggest gender-inconsistent conditions (e.g., never suggest vulvovaginitis for a male).\n"
-            "4. Structure symptom responses into: 1. Understanding your symptoms, 2. Possible explanations, 3. Recommended next steps, 4. When to seek urgent help, 5. Follow-up question.\n"
-            "5. Ask at most 1 to 2 targeted follow-up questions only if clinically essential."
+            "4. ONLY state clinical facts grounded in Retrieved Medical Evidence, Patient Context, or established clinical guidelines — NEVER fabricate lab values, dosages, or diagnoses.\n"
+            "5. Structure symptom responses into: 1. Understanding your symptoms, 2. Possible explanations, 3. Recommended next steps, 4. When to seek urgent help, 5. Follow-up question.\n"
+            "6. Ask at most 1 to 2 targeted follow-up questions only if clinically essential."
         )
 
     def _build_prompt_payload(self, user_text: str, ctx: PatientContext, rag_context: str, mcp_result: Any) -> str:

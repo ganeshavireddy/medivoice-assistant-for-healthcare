@@ -192,3 +192,26 @@ def test_admin_rbac_and_deterministic_rag(client):
     mdata = metrics_res.json()
     assert "appointments_ledger" in mdata and "trend_timeline" in mdata
 
+
+def test_response_quality_5_part_structure_and_vague_penalty(client):
+    import asyncio
+    from evaluation.llm_evaluator import LLMEvaluator
+
+    # Non-hardcoded symptom query must still produce full 5-part clinical structure
+    res = client.post(
+        "/api/v1/voice/chat",
+        json={"message": "I have dizziness and headache since yesterday", "language": "en"},
+    )
+    assert res.status_code == 200
+    text = res.json()["response_text"]
+    for sec in ["### 1.", "### 2.", "### 3.", "### 4.", "### 5."]:
+        assert sec in text, f"Missing {sec} in response: {text}"
+    assert "How can I assist you further?" not in text
+
+    # Evaluator must score grounded 5-part response higher than vague filler
+    ev = LLMEvaluator()
+    good_score = asyncio.run(ev.evaluate_response("I have dizziness and headache", text))
+    vague_score = asyncio.run(ev.evaluate_response("I have dizziness and headache", "How can I assist you further?"))
+    assert good_score["answer_relevance"] > vague_score["answer_relevance"]
+    assert good_score["completeness"] > vague_score["completeness"]
+

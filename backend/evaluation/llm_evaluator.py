@@ -136,13 +136,20 @@ class LLMEvaluator:
         expected_words = set(re.findall(r"\b\w{4,}\b", expected.lower())) if expected else set()
         combined_target_words = query_words.union(expected_words)
 
+        # Penalize vague/generic filler responses lacking clinical specificity
+        vague_phrases = ["how can i assist you further", "i have received your request", "please provide more details"]
+        is_vague = any(p in text_lower for p in vague_phrases) and "### 1." not in response_text
+
         if combined_target_words:
             matched_words = sum(1 for w in combined_target_words if w in text_lower)
             rel_ratio = matched_words / max(len(combined_target_words), 1)
             # Structured medical guidance is clinically grounded and relevant
-            answer_relevance = round(min(5.0, 3.2 + rel_ratio * 2.0), 1)
+            base_rel = 2.2 if is_vague else 3.2
+            answer_relevance = round(min(5.0, base_rel + rel_ratio * 2.0), 1)
         else:
-            answer_relevance = 4.2
+            answer_relevance = 2.5 if is_vague else 4.2
+        if is_vague:
+            issues.append("Response is generic/vague and lacks 5-part clinical structure.")
 
         # 2. Completeness: Check structured 5-part format & disclaimer
         completeness_pts = 2.0
