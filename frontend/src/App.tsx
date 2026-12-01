@@ -603,11 +603,24 @@ export default function App() {
     scrollToBottom();
   }, [messages, isProcessing]);
 
-  // Health check
+  // Health check (retries briefly if backend is still starting up)
   useEffect(() => {
-    fetch(`${API_HOST}/health`)
-      .then((res) => (res.ok ? setBackendOnline(true) : setBackendOnline(false)))
-      .catch(() => setBackendOnline(false));
+    let active = true;
+    const checkHealth = () => {
+      fetch(`${API_HOST}/health`)
+        .then((res) => {
+          if (active) setBackendOnline(res.ok);
+        })
+        .catch(() => {
+          if (active) setBackendOnline(false);
+        });
+    };
+    checkHealth();
+    const interval = setInterval(checkHealth, 10000);
+    return () => {
+      active = false;
+      clearInterval(interval);
+    };
   }, []);
 
   // Fetch doctors
@@ -628,25 +641,42 @@ export default function App() {
   };
 
   // Fetch or provision persistent JWT token for authenticated patient isolation
-  const ensureAuthToken = async (): Promise<string | null> => {
+  const ensureAuthToken = async (forceRefresh = false): Promise<string | null> => {
     const existing = localStorage.getItem('medivoice_token');
-    if (existing) return existing;
+    if (existing && !forceRefresh) return existing;
     try {
       const uid = localStorage.getItem('medivoice_uid') || Math.random().toString(36).slice(2, 10);
       localStorage.setItem('medivoice_uid', uid);
-      const res = await fetch(`${API_BASE}/auth/register`, {
+      const username = `patient_${uid}`;
+      const password = `mv_${uid}_pass`;
+
+      const regRes = await fetch(`${API_BASE}/auth/register`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          email: `patient_${uid}@medivoice.local`,
-          username: `patient_${uid}`,
+          email: `${username}@medivoice.local`,
+          username,
           full_name: 'MediVoice Patient',
-          password: `mv_${uid}_pass`,
+          password,
           role: 'patient',
         }),
       });
-      if (res.ok) {
-        const data = await res.json();
+      if (regRes.ok) {
+        const data = await regRes.json();
+        if (data.access_token) {
+          localStorage.setItem('medivoice_token', data.access_token);
+          return data.access_token;
+        }
+      }
+
+      // If user already exists (400), login to get a fresh JWT token
+      const loginRes = await fetch(`${API_BASE}/auth/login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: new URLSearchParams({ username, password }),
+      });
+      if (loginRes.ok) {
+        const data = await loginRes.json();
         if (data.access_token) {
           localStorage.setItem('medivoice_token', data.access_token);
           return data.access_token;
@@ -658,12 +688,21 @@ export default function App() {
     return null;
   };
 
-  // Fetch appointments
+  // Fetch appointments (automatically refreshes expired JWT on 401)
   const fetchAppointments = async () => {
     try {
-      const token = await ensureAuthToken();
-      const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
-      const res = await fetch(`${API_BASE}/appointments/`, { headers });
+      let token = await ensureAuthToken();
+      let res = await fetch(`${API_BASE}/appointments/`, {
+        headers: token ? { Authorization: `Bearer ${token}` } : {},
+      });
+      if (res.status === 401) {
+        token = await ensureAuthToken(true);
+        if (token) {
+          res = await fetch(`${API_BASE}/appointments/`, {
+            headers: { Authorization: `Bearer ${token}` },
+          });
+        }
+      }
       if (res.ok) {
         const data = await res.json();
         setAppointments(data);
@@ -859,8 +898,25 @@ export default function App() {
         };
         setMessages((prev) => [...prev, aiMsg]);
 
-        // Auto-refresh appointments if the AI scheduled an appointment
+        // Immediately reflect and refresh appointments if the AI scheduled an appointment
         if (data.booked_appointment) {
+          const booked = data.booked_appointment;
+          setAppointments((prev) =>
+            prev.some((a) => a.id === booked.id)
+              ? prev
+              : [
+                  {
+                    id: booked.id,
+                    patient_id: booked.patient_id || 1,
+                    doctor_id: booked.doctor_id,
+                    appointment_time: booked.appointment_time,
+                    status: booked.status || 'confirmed',
+                    reason: booked.reason,
+                    created_at: new Date().toISOString(),
+                  },
+                  ...prev,
+                ]
+          );
           fetchAppointments();
         }
 
