@@ -256,9 +256,19 @@ async def transcribe_audio(
                     pass
 
     # 3. Offline Fallback: Faster-Whisper (works even if Google Speech API is unreachable)
+    # Guard against Whisper hallucinating subtitles on silent/pure-noise clips (Case 99)
     if not transcription and content:
-        whisper_input = _pcm_to_wav_bytes(pcm_bytes, 16000) if pcm_bytes else content
-        transcription = _transcribe_with_whisper(whisper_input, detected_lang)
+        if pcm_bytes and peak_amp < 120:
+            transcription = ""
+        else:
+            whisper_input = _pcm_to_wav_bytes(pcm_bytes, 16000) if pcm_bytes else content
+            transcription = _transcribe_with_whisper(whisper_input, detected_lang)
+
+    hallucination_phrases = {
+        "thank you for watching", "thanks for watching", "subscribe", "thank you.", "you", "bye.", "mbc news",
+    }
+    if transcription and transcription.strip().lower().rstrip("!.") in hallucination_phrases:
+        transcription = ""
 
     stt_latency_ms = max(1, int((time.perf_counter() - t_stt) * 1000))
     try:

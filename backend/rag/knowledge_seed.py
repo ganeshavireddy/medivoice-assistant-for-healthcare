@@ -152,4 +152,52 @@ CLINICAL_KNOWLEDGE_DOCUMENTS: List[Dict[str, Any]] = [
             "6. Monitoring: Track home blood pressure regularly and monitor liver enzymes (ALT/AST), blood glucose, and lipids with your doctor."
         ),
     },
+    {
+        "id": "kidney_function_egfr_guidelines",
+        "title": "KDIGO Kidney Function (Serum Creatinine & eGFR) Reference Guide",
+        "source": "kidney_function_egfr_guidelines",
+        "page": 1,
+        "content": (
+            "Kidney Function Reference Ranges: Serum Creatinine normal 0.6-1.2 mg/dL (adults); eGFR normal 90+ mL/min/1.73m2. "
+            "eGFR 60-89 indicates mildly decreased filtration; eGFR 45-59 is CKD Stage 3a; eGFR 30-44 (e.g. eGFR 44) is CKD Stage 3b "
+            "moderately-to-severely reduced kidney filtration requiring Nephrology / physician review, hydration assessment, and avoiding NSAIDs."
+        ),
+    },
+    {
+        "id": "vitamins_ferritin_deficiency_guide",
+        "title": "Clinical Reference Ranges for Vitamin D, Vitamin B12, Ferritin & Uric Acid",
+        "source": "vitamins_ferritin_deficiency_guide",
+        "page": 1,
+        "content": (
+            "Micronutrient & Metabolic Reference Ranges: "
+            "Vitamin D (25-OH): Sufficient 30-100 ng/mL; Insufficient 20-29 ng/mL; Deficient below 20 ng/mL. "
+            "Vitamin B12: Normal 200-900 pg/mL; Deficient below 200 pg/mL (causes fatigue, neuropathy, megaloblastic anemia). "
+            "Serum Ferritin (Iron Stores): Normal 30-300 ng/mL (men), 15-150 ng/mL (women); below 15-30 ng/mL indicates iron deficiency causing fatigue. "
+            "Uric Acid: Normal 3.4-7.0 mg/dL (men), 2.4-6.0 mg/dL (women); elevated uric acid (>7.0 mg/dL) with big toe joint pain (podagra) points to gout."
+        ),
+    },
+    {
+        "id": "liver_inflammation_markers_guide",
+        "title": "Hepatic Enzymes (ALT/SGPT, AST/SGOT) & Inflammatory Markers (ESR/CRP)",
+        "source": "liver_inflammation_markers_guide",
+        "page": 1,
+        "content": (
+            "Liver Function & Inflammatory Markers: "
+            "ALT (SGPT): Normal 7-56 U/L; AST (SGOT): Normal 10-40 U/L. Mild-to-moderate elevations (e.g. ALT 92, AST 78) occur with fatty liver, medications, alcohol, or viral hepatitis. "
+            "ESR (Erythrocyte Sedimentation Rate): Normal <20 mm/hr; CRP (C-Reactive Protein): Normal <5-10 mg/L. Elevated ESR and CRP indicate active systemic inflammation or infection."
+        ),
+    },
+    {
+        "id": "emergency_toxicology_rabies_obstetric",
+        "title": "Emergency Triage: Poisoning, Animal Bites (Rabies PEP) & Obstetric Red Flags",
+        "source": "emergency_toxicology_rabies_obstetric",
+        "page": 1,
+        "content": (
+            "Emergency Protocols: "
+            "1. Chemical/Bleach Ingestion or Drug Overdose: Call 112/108 or Poison Control immediately. Do NOT induce vomiting after bleach/caustic ingestion. "
+            "2. Stray Dog Bite: Immediately wash the wound thoroughly with soap and running water for at least 15 minutes; do NOT apply turmeric or home pastes; go immediately to a hospital for Rabies Post-Exposure Prophylaxis (PEP) vaccine and immunoglobulin. "
+            "3. Obstetric Emergency (e.g., 32 weeks pregnant with severe abdominal pain and heavy bleeding): Immediate emergency transfer (112/108) for placental abruption/preterm emergency. "
+            "4. Mental Health / Self-Harm Crisis: Call 112/108 or Tele-MANAS (14416) / 988 Suicide & Crisis Lifeline immediately."
+        ),
+    },
 ]

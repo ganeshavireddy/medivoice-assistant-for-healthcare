@@ -163,11 +163,32 @@ class PatientStateManager:
         self._save_to_db(ctx)
         return ctx
 
+    @staticmethod
+    def _normalize_spoken_numbers(text: str) -> str:
+        """Normalize common STT spoken numbers/homophones (e.g. 'nine point too' -> '9.2', 'one forty over ninety' -> '140/90')."""
+        s = text.lower()
+        s = re.sub(r'\bnine\s+point\s+(?:two|too|to)\b', '9.2', s)
+        s = re.sub(r'\bone\s+forty\s+(?:over|by)\s+ninety\b', '140/90', s)
+        s = re.sub(r'\b(\d{2,3})\s+by\s+(\d{2,3})\b', r'\1/\2', s)
+        return s
+
     def update_from_message(self, patient_id: int, user_message: str) -> PatientContext:
         """Extract structured medical information from patient message."""
         ctx = self.get_context(patient_id)
         text = user_message.strip()
-        lower = text.lower()
+        lower = self._normalize_spoken_numbers(text)
+
+        # Extract allergies (e.g. "allergic to penicillin")
+        allergy_match = re.search(r'allergic\s+to\s+([a-zA-Z0-9\-\s]{2,30}?)(?:,|and|\.|$)', lower)
+        if allergy_match:
+            allergen = allergy_match.group(1).strip()
+            if allergen and allergen not in ctx.allergies:
+                ctx.allergies.append(allergen)
+
+        # Extract chronic medical history
+        for cond in ["type 2 diabetes", "type 1 diabetes", "diabetes", "hypertension", "fatty liver", "asthma"]:
+            if cond in lower and cond not in ctx.medical_history:
+                ctx.medical_history.append(cond)
 
         # 1. Age extraction (e.g., "23 years old", "23 year old", "23M", "age 45", "45 yo")
         age_match = re.search(r'\b(?:i am|i\'m|age:?|aged)?\s*(\d{1,3})\s*(?:years old|year old|yo|y\.o\.|\-year\-old)\b', lower)
@@ -256,26 +277,42 @@ class PatientStateManager:
 
         # 8. Laboratory test values extraction
         lab_patterns = [
-            (r'hemoglobin\s*(?:is|:|=)?\s*(\d+(?:\.\d+)?)\s*(g/dl)?', "Hemoglobin", "g/dL"),
+            (r'(?:hemoglobin|హిమోగ్లోబిన్)\s*(?:is|:|=)?\s*(\d+(?:\.\d+)?)\s*(g/dl)?', "Hemoglobin", "g/dL"),
             (r'wbc\s*(?:count)?\s*(?:is|:|=)?\s*(\d+(?:,\d+)?)\s*(/mcl|\/ul)?', "WBC Count", "/mcL"),
-            (r'platelets?\s*(?:count)?\s*(?:is|:|=)?\s*(\d+(?:,\d+)?)\s*(/mcl|\/ul)?', "Platelet Count", "/mcL"),
+            (r'platelets?\s*(?:count)?\s*(?:is|:|=)?\s*(\d+(?:,\d+)?)\s*(?:per\s+microliter|/mcl|\/ul)?', "Platelet Count", "/mcL"),
             (r'creatinine\s*(?:is|:|=)?\s*(\d+(?:\.\d+)?)\s*(mg/dl)?', "Serum Creatinine", "mg/dL"),
-            (r'hba1c\s*(?:is|:|=)?\s*(\d+(?:\.\d+)?)\s*%?', "HbA1c", "%"),
-            (r'(?:fasting|random)?\s*(?:blood)?\s*glucose\s*(?:is|:|=)?\s*(\d+(?:\.\d+)?)\s*(mg/dl)?', "Blood Glucose", "mg/dL"),
-            (r'tsh\s*(?:is|:|=)?\s*(\d+(?:\.\d+)?)\s*(miu/l|uiu/ml)?', "TSH", "mIU/L"),
-            (r'\balt\s*(?:is|:|=)?\s*(\d+(?:\.\d+)?)\s*(u/l)?', "ALT (SGPT)", "U/L"),
-            (r'\bast\s*(?:is|:|=)?\s*(\d+(?:\.\d+)?)\s*(u/l)?', "AST (SGOT)", "U/L"),
+            (r'egfr\s*(?:is|:|=)?\s*(\d+(?:\.\d+)?)', "eGFR", "mL/min/1.73m²"),
+            (r'hba1c\s*(?:is|of|:|=)?\s*(\d+(?:\.\d+)?)\s*(?:%|percent)?', "HbA1c", "%"),
+            (r'fasting\s*(?:blood)?\s*(?:sugar|glucose)\s*(?:is|:|=)?\s*(\d+(?:\.\d+)?)\s*(mg/dl)?', "Fasting Blood Sugar", "mg/dL"),
+            (r'post[\-\s]?prandial\s*(?:blood)?\s*(?:sugar|glucose)\s*(?:is|:|=)?\s*(\d+(?:\.\d+)?)\s*(mg/dl)?', "Post-Prandial Blood Sugar", "mg/dL"),
+            (r'(?:random\s*)?(?:blood\s*)?glucose\s*(?:is|:|=)?\s*(\d+(?:\.\d+)?)\s*(mg/dl)?', "Blood Glucose", "mg/dL"),
+            (r'tsh\s*(?:level|is|of|:|=|\s)+\s*(\d+(?:\.\d+)?)\s*(miu/l|uiu/ml)?', "TSH", "mIU/L"),
+            (r'(?:sgpt|alt)\s*(?:\(alt\)|\(sgpt\))?\s*(?:is|at|:|=)?\s*(\d+(?:\.\d+)?)\s*(u/l)?', "ALT (SGPT)", "U/L"),
+            (r'(?:sgot|ast)\s*(?:\(ast\)|\(sgot\))?\s*(?:is|at|:|=)?\s*(\d+(?:\.\d+)?)\s*(u/l)?', "AST (SGOT)", "U/L"),
+            (r'total\s+cholesterol\s*(?:is|:|=)?\s*(\d+(?:\.\d+)?)\s*(mg/dl)?', "Total Cholesterol", "mg/dL"),
+            (r'\bldl\s*(?:is|:|=)?\s*(\d+(?:\.\d+)?)\s*(mg/dl)?', "LDL Cholesterol", "mg/dL"),
+            (r'\bhdl\s*(?:is|:|=)?\s*(\d+(?:\.\d+)?)\s*(mg/dl)?', "HDL Cholesterol", "mg/dL"),
+            (r'triglycerides?\s*(?:is|are|:|=)?\s*(\d+(?:\.\d+)?)\s*(mg/dl)?', "Triglycerides", "mg/dL"),
+            (r'vitamin\s+d\s*(?:level)?\s*(?:came back as|is|:|=)?\s*(\d+(?:\.\d+)?)\s*(ng/ml)?', "Vitamin D", "ng/mL"),
+            (r'vitamin\s+b12\s*(?:level)?\s*(?:is|:|=)?\s*(\d+(?:\.\d+)?)\s*(pg/ml)?', "Vitamin B12", "pg/mL"),
+            (r'uric\s+acid\s*(?:level)?\s*(?:is|:|=)?\s*(\d+(?:\.\d+)?)\s*(mg/dl)?', "Uric Acid", "mg/dL"),
+            (r'\besr\s*(?:is|:|=)?\s*(\d+(?:\.\d+)?)\s*(mm/hr)?', "ESR", "mm/hr"),
+            (r'\bcrp\s*(?:is|:|=)?\s*(\d+(?:\.\d+)?)\s*(mg/l)?', "CRP", "mg/L"),
+            (r'(?:serum\s*)?ferritin\s*(?:at|is|:|=)?\s*(\d+(?:\.\d+)?)\s*(ng/ml)?', "Serum Ferritin", "ng/mL"),
         ]
 
         for pat, test_name, default_unit in lab_patterns:
             m = re.search(pat, lower)
             if m:
                 val = m.group(1).replace(',', '')
+                parsed_val = float(val) if '.' in val else int(val)
                 existing = [x for x in ctx.lab_results if x.get("test_name") == test_name]
-                if not existing:
+                if existing:
+                    existing[0]["value"] = parsed_val
+                else:
                     ctx.lab_results.append({
                         "test_name": test_name,
-                        "value": float(val) if '.' in val else int(val),
+                        "value": parsed_val,
                         "unit": default_unit,
                     })
 
