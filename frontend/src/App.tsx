@@ -975,9 +975,9 @@ export default function App() {
   // -------------------------------------------------------------------------
   // SEND MESSAGE HANDLER
   // -------------------------------------------------------------------------
-  const handleSendMessage = async (textToSend?: string) => {
+  const handleSendMessage = async (textToSend?: string, forceSend = false) => {
     const text = (textToSend || inputQuery).trim();
-    if (!text || isProcessing) return;
+    if (!text || (isProcessing && !forceSend)) return;
 
     // Stop any ongoing speech
     stopAudio();
@@ -1129,8 +1129,10 @@ export default function App() {
     stopAudio();
 
     try {
-      // 1. Request microphone permission
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      // 1. Request microphone permission with autoGainControl for quiet mics
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      });
       audioStreamRef.current = stream;
       audioChunksRef.current = [];
 
@@ -1383,7 +1385,7 @@ export default function App() {
           const transcription = (data.transcription || '').trim();
           if (transcription.length > 0) {
             setInputQuery(transcription);
-            handleSendMessage(transcription);
+            handleSendMessage(transcription, true);
             setMicStatusMsg(null);
             setLiveTranscript('');
             transcriptRef.current = '';

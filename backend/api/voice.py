@@ -158,7 +158,11 @@ def _transcribe_with_whisper(audio_bytes: bytes, language: str = "en") -> str:
             "hi" if (language or "").lower().startswith("hi") else "en"
         )
         segments, _info = model.transcribe(tmp_path, language=lang_code, beam_size=3, vad_filter=True)
-        return " ".join(seg.text.strip() for seg in segments if seg.text).strip()
+        text = " ".join(seg.text.strip() for seg in segments if seg.text).strip()
+        if not text:
+            segments_no_vad, _ = model.transcribe(tmp_path, language=lang_code, beam_size=3, vad_filter=False)
+            text = " ".join(seg.text.strip() for seg in segments_no_vad if seg.text).strip()
+        return text
     except Exception as e:
         logger.debug(f"Whisper transcription notice: {e}")
         return ""
