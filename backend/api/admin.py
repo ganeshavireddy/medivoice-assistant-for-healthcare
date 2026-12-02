@@ -117,3 +117,46 @@ async def get_admin_metrics(
         "trend_timeline": trend_timeline,
         "appointments_ledger": ledger,
     }
+
+
+@router.post("/evaluate/run")
+async def run_live_admin_benchmark():
+    """Run live evaluation suite + speech/noise WER benchmark and return updated scores."""
+    from evaluation.test_runner import EvaluationTestRunner
+    from evaluation.eval_speech import run_speech_benchmark
+    from database import SessionLocal, StageLatencyLog
+
+    runner = EvaluationTestRunner()
+    suite_res, speech_res = await _run_both_benchmarks(runner, run_speech_benchmark)
+
+    stage_summary: Dict[str, Any] = {}
+    try:
+        with SessionLocal() as db:
+            for st in ["stt", "rag", "llm_ttft", "tts", "barge_in"]:
+                rows = db.query(StageLatencyLog).filter(StageLatencyLog.stage == st).order_by(StageLatencyLog.id.desc()).limit(25).all()
+                if rows:
+                    vals = [r.latency_ms for r in rows]
+                    stage_summary[st] = {
+                        "count": len(vals),
+                        "avg_ms": round(sum(vals) / len(vals), 1),
+                        "latest_ms": vals[0],
+                    }
+    except Exception:
+        pass
+
+    return {
+        "status": "completed",
+        "timestamp": datetime.utcnow().isoformat(),
+        "suite": suite_res,
+        "speech_benchmark": speech_res,
+        "stage_latencies": stage_summary,
+    }
+
+
+async def _run_both_benchmarks(runner, speech_fn):
+    import asyncio
+    suite_res, speech_res = await asyncio.gather(
+        runner.execute_run(trigger_type="live_benchmark"),
+        speech_fn(),
+    )
+    return suite_res, speech_res

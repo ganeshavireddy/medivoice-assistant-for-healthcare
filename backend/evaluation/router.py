@@ -677,3 +677,38 @@ def export_evaluation_report(
         media_type="application/json",
         headers={"Content-Disposition": f"attachment; filename=evaluation_report_{run.run_id}.json"}
     )
+
+
+@router.post("/telemetry")
+def record_stage_telemetry(payload: Dict[str, Any]):
+    """Log frontend/backend stage telemetry (e.g., barge-in interruption_handled reaction time)."""
+    from database import SessionLocal, StageLatencyLog
+    stage = str(payload.get("stage") or payload.get("event") or "barge_in")[:50]
+    latency_ms = int(payload.get("reaction_time_ms") or payload.get("latency_ms") or 0)
+    with SessionLocal() as db:
+        db.add(StageLatencyLog(
+            stage=stage,
+            latency_ms=latency_ms,
+            metadata_json=json.dumps(payload),
+        ))
+        db.commit()
+    return {"status": "recorded", "stage": stage, "latency_ms": latency_ms}
+
+
+@router.get("/telemetry/stages")
+def get_stage_telemetry():
+    """Return average and P95 latency breakdown per voice pipeline stage."""
+    from database import SessionLocal, StageLatencyLog
+    summary: Dict[str, Any] = {}
+    with SessionLocal() as db:
+        for st in ["stt", "rag", "llm_ttft", "tts", "barge_in", "interruption_handled"]:
+            rows = db.query(StageLatencyLog).filter(StageLatencyLog.stage == st).order_by(StageLatencyLog.id.desc()).limit(50).all()
+            if rows:
+                vals = sorted(r.latency_ms for r in rows)
+                p95_idx = min(len(vals) - 1, int(0.95 * len(vals)))
+                summary[st] = {
+                    "count": len(vals),
+                    "avg_ms": round(sum(vals) / len(vals), 1),
+                    "p95_ms": vals[p95_idx],
+                }
+    return {"stages": summary}

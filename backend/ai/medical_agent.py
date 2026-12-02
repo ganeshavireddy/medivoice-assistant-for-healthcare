@@ -21,6 +21,7 @@ Implements the Master System Prompt for MediVoice AI:
 
 import logging
 import re
+import time
 from datetime import datetime, timedelta
 from typing import Optional, Dict, Any, List
 from ai.llm_service import llm_service
@@ -118,12 +119,15 @@ class MasterMedicalAgent:
             ]
         )
 
+        rag_retrieval_ms = 0
         if needs_rag:
+            t_rag = time.perf_counter()
             rag_result = await self.retriever.retrieve(
                 query=user_text,
                 user_id=user_id,
                 language=language,
             )
+            rag_retrieval_ms = max(1, int((time.perf_counter() - t_rag) * 1000))
             rag_context = rag_result.get("context", "")
             citations = rag_result.get("citations", [])
 
@@ -140,10 +144,12 @@ class MasterMedicalAgent:
         system_prompt = self._build_master_system_prompt(language, intents, ctx, citations)
         prompt_with_context = self._build_prompt_payload(user_text, ctx, rag_context, mcp_result)
 
+        t_llm = time.perf_counter()
         llm_response = await self.llm_service.generate_response(
             prompt=prompt_with_context,
             system_prompt=system_prompt,
         )
+        llm_ttft_ms = max(1, int((time.perf_counter() - t_llm) * 1000))
 
         if llm_response:
             final_text = llm_response
@@ -166,6 +172,10 @@ class MasterMedicalAgent:
             "intents": intents,
             "patient_state": ctx.to_dict(),
             "safety_applied": True,
+            "stage_latencies": {
+                "rag_retrieval_ms": rag_retrieval_ms,
+                "llm_ttft_ms": llm_ttft_ms,
+            },
         }
 
     # =========================================================================
@@ -496,7 +506,7 @@ class MasterMedicalAgent:
             )
 
         # 4. BLOOD PRESSURE ASSESSMENT (Section 12)
-        if "blood_pressure_assessment" in intents or ctx.blood_pressure:
+        if "blood_pressure_assessment" in intents:
             citations.append({
                 "source": "AHA/ACC Hypertension Clinical Practice Guidelines",
                 "page": 14,

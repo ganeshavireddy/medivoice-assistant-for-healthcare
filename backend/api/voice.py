@@ -10,7 +10,7 @@ from schemas import TranscribeRequest, TranscribeResponse, SpeakRequest, SpeakRe
 from config import settings, API_V1_PREFIX
 from ai.medical_agent import medical_agent
 from security import get_optional_user
-from database import SessionLocal, ConsultationLog
+from database import SessionLocal, ConsultationLog, StageLatencyLog
 import hashlib
 import os
 import time
@@ -179,6 +179,7 @@ async def transcribe_audio(
     Transcribes spoken audio into text. Supports WAV, WebM, OGG, MP4, AAC
     via PyAV/PCM decoding, Google Speech Recognition, and Faster-Whisper offline fallback.
     """
+    t_stt = time.perf_counter()
     content = await file.read()
     transcription = ""
     lang_code = (language or "en").lower()
@@ -236,8 +237,16 @@ async def transcribe_audio(
         whisper_input = _pcm_to_wav_bytes(pcm_bytes, 16000) if pcm_bytes else content
         transcription = _transcribe_with_whisper(whisper_input, detected_lang)
 
-    logger.info(f"Transcribed audio: '{transcription}' (lang={detected_lang})")
-    return {"transcription": transcription, "language": detected_lang}
+    stt_latency_ms = max(1, int((time.perf_counter() - t_stt) * 1000))
+    try:
+        with SessionLocal() as db:
+            db.add(StageLatencyLog(stage="stt", latency_ms=stt_latency_ms))
+            db.commit()
+    except Exception:
+        pass
+
+    logger.info(f"Transcribed audio: '{transcription}' (lang={detected_lang}, stt_ms={stt_latency_ms})")
+    return {"transcription": transcription, "language": detected_lang, "stt_latency_ms": stt_latency_ms}
 
 
 @router.post("/speak")
@@ -250,20 +259,29 @@ async def speak_text(request: dict):
     text = request.get("text", "")
     language = request.get("language", "en")
     
+    t_tts = time.perf_counter()
     try:
         audio_bytes = await generate_audio_bytes(text, language)
+        tts_synthesis_ms = max(1, int((time.perf_counter() - t_tts) * 1000))
+        try:
+            with SessionLocal() as db:
+                db.add(StageLatencyLog(stage="tts", latency_ms=tts_synthesis_ms))
+                db.commit()
+        except Exception:
+            pass
         filename = f"speech_{uuid.uuid4().hex[:12]}.mp3"
         filepath = os.path.join(AUDIO_CACHE_DIR, filename)
-        
+
         with open(filepath, "wb") as f:
             f.write(audio_bytes)
-            
+
         return {
             "message": "Speech generated successfully",
             "audio_url": f"{API_V1_PREFIX}/voice/audio/{filename}",
             "text": text,
             "language": language,
-            "bytes_length": len(audio_bytes)
+            "bytes_length": len(audio_bytes),
+            "tts_synthesis_ms": tts_synthesis_ms,
         }
     except Exception as e:
         logger.error(f"TTS generation error: {e}")
@@ -339,6 +357,11 @@ async def voice_chat(
                     is_emergency=bool(result.get("is_emergency", False)),
                     response_time_ms=elapsed_ms,
                 ))
+                stage_lat = result.get("stage_latencies") or {}
+                if stage_lat.get("rag_retrieval_ms"):
+                    db.add(StageLatencyLog(stage="rag", latency_ms=int(stage_lat["rag_retrieval_ms"])))
+                if stage_lat.get("llm_ttft_ms"):
+                    db.add(StageLatencyLog(stage="llm_ttft", latency_ms=int(stage_lat["llm_ttft_ms"])))
                 db.commit()
         except Exception:
             pass

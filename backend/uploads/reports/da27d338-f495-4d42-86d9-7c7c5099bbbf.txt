@@ -1,0 +1,3 @@
+Hemoglobin: 10.2 g/dL
+Fasting Glucose: 145 mg/dL
+Platelet Count: 250000 /mcL

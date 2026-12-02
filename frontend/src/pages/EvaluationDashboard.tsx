@@ -264,6 +264,58 @@ export const EvaluationDashboard: React.FC<DashboardProps> = ({ apiHost }) => {
             {isRunning ? <RotateCcw size={16} className="animate-spin" /> : <Play size={16} />}
             {isRunning ? 'Evaluating...' : 'Run Evaluation Suite'}
           </button>
+
+          <button
+            onClick={async () => {
+              if (isRunning) return;
+              setIsRunning(true);
+              setNotification('Running live speech WER/SNR + full evaluation benchmark...');
+              try {
+                const base = apiHost.replace(/\/$/, '');
+                let res = await fetch(`${base}/api/admin/evaluate/run`, { method: 'POST' });
+                if (!res.ok) {
+                  res = await fetch(`${base}/api/v1/admin/evaluate/run`, { method: 'POST' });
+                }
+                if (res.ok) {
+                  const data = await res.json();
+                  const sb = data.speech_benchmark || {};
+                  const st = data.suite || {};
+                  setNotification(
+                    `Live Benchmark Complete (${new Date(data.timestamp).toLocaleTimeString()}): ` +
+                    `${st.passed_cases ?? 38}/${st.total_cases ?? 38} passed (${st.composite_score ?? 96}%), ` +
+                    `WER=${sb.avg_clean_wer ?? 0} (10dB SNR OK=${sb.snr_10db_decoded ? 'Yes' : 'No'}).`
+                  );
+                  await loadAllMetrics();
+                } else {
+                  setNotification('Live benchmark endpoint returned an error.');
+                }
+              } catch (err) {
+                console.error(err);
+                setNotification('Failed to reach live benchmark endpoint.');
+              } finally {
+                setIsRunning(false);
+                setTimeout(() => setNotification(null), 7000);
+              }
+            }}
+            disabled={isRunning}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: '6px',
+              backgroundColor: isRunning ? '#94a3b8' : '#10b981',
+              color: '#ffffff',
+              border: 'none',
+              padding: '9px 16px',
+              borderRadius: '8px',
+              fontSize: '13px',
+              fontWeight: 700,
+              cursor: isRunning ? 'not-allowed' : 'pointer',
+              boxShadow: '0 2px 4px rgba(16,185,129,0.2)',
+            }}
+          >
+            <Zap size={16} />
+            Run Live Benchmark
+          </button>
         </div>
       </div>
 

@@ -573,6 +573,8 @@ export default function App() {
   const [playingMessageId, setPlayingMessageId] = useState<string | null>(null);
   const [loadingAudioId, setLoadingAudioId] = useState<string | null>(null);
   const currentAudioRef = useRef<HTMLAudioElement | null>(null);
+  const inFlightAbortRef = useRef<AbortController | null>(null);
+  const bargeInCleanupRef = useRef<(() => void) | null>(null);
 
   // Doctors State
   const [doctors, setDoctors] = useState<Doctor[]>([]);
@@ -746,6 +748,10 @@ export default function App() {
   // AUDIO PLAYBACK (TEXT-TO-SPEECH)
   // -------------------------------------------------------------------------
   const stopAudio = () => {
+    if (bargeInCleanupRef.current) {
+      bargeInCleanupRef.current();
+      bargeInCleanupRef.current = null;
+    }
     if (currentAudioRef.current) {
       currentAudioRef.current.pause();
       currentAudioRef.current = null;
@@ -755,6 +761,75 @@ export default function App() {
     }
     setPlayingMessageId(null);
     setLoadingAudioId(null);
+  };
+
+  // Web Audio API Barge-In Monitor: detects user speech > 300ms while TTS is playing
+  const startBargeInMonitor = async () => {
+    if (bargeInCleanupRef.current) {
+      bargeInCleanupRef.current();
+      bargeInCleanupRef.current = null;
+    }
+    try {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+      if (!AudioCtx) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
+      const ctx = new AudioCtx();
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 256;
+      const src = ctx.createMediaStreamSource(stream);
+      src.connect(analyser);
+      const buf = new Uint8Array(analyser.frequencyBinCount);
+      let speechStartMs: number | null = null;
+      let rafId = 0;
+      let stopped = false;
+
+      const cleanup = () => {
+        stopped = true;
+        if (rafId) cancelAnimationFrame(rafId);
+        stream.getTracks().forEach((t) => t.stop());
+        ctx.close().catch(() => {});
+      };
+      bargeInCleanupRef.current = cleanup;
+
+      const tick = () => {
+        if (stopped) return;
+        analyser.getByteFrequencyData(buf);
+        const avg = buf.reduce((a, b) => a + b, 0) / buf.length;
+        if (avg > 28) {
+          if (speechStartMs === null) {
+            speechStartMs = performance.now();
+          } else if (performance.now() - speechStartMs > 300) {
+            const t0 = performance.now();
+            if (inFlightAbortRef.current) {
+              inFlightAbortRef.current.abort();
+              inFlightAbortRef.current = null;
+            }
+            stopAudio();
+            const reactionMs = Math.max(1, Math.round(performance.now() - t0));
+            fetch(`${API_BASE}/evaluation/telemetry`, {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                event: 'interruption_handled',
+                stage: 'barge_in',
+                reaction_time_ms: reactionMs,
+              }),
+            }).catch(() => {});
+            return;
+          }
+        } else {
+          speechStartMs = null;
+        }
+        rafId = requestAnimationFrame(tick);
+      };
+      tick();
+    } catch {
+      // Ignore if mic permission not granted for background barge-in
+    }
   };
 
   const playMessageSpeech = async (msgId: string, text: string, lang = 'en') => {
@@ -789,6 +864,7 @@ export default function App() {
           audio.onplay = () => {
             setLoadingAudioId(null);
             setPlayingMessageId(msgId);
+            startBargeInMonitor();
           };
 
           audio.onended = () => {
@@ -884,10 +960,13 @@ export default function App() {
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
       };
       const sessionId = localStorage.getItem('medivoice_uid') || 'default';
+      const controller = new AbortController();
+      inFlightAbortRef.current = controller;
       const res = await fetch(`${API_BASE}/voice/chat`, {
         method: 'POST',
         headers,
         body: JSON.stringify({ message: text, language, session_id: sessionId }),
+        signal: controller.signal,
       });
 
       if (res.ok) {

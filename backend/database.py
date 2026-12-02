@@ -186,6 +186,17 @@ class ConsultationLog(Base):
     created_at = Column(DateTime, default=datetime.utcnow)
 
 
+class StageLatencyLog(Base):
+    """Stage-by-stage voice pipeline latency & barge-in telemetry."""
+    __tablename__ = "stage_latency_logs"
+
+    id = Column(Integer, primary_key=True, index=True)
+    stage = Column(String(50), nullable=False, index=True)  # stt, rag, llm, tts, barge_in
+    latency_ms = Column(Integer, nullable=False)
+    metadata_json = Column(Text, nullable=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
 # ============================================================================
 # DATABASE UTILITIES
 # ============================================================================

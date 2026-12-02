@@ -104,6 +104,11 @@ def create_app() -> FastAPI:
     app.include_router(evaluation_router, prefix=API_V1_PREFIX)
     app.include_router(evaluation_router, prefix="/api")
 
+    @app.post("/api/admin/evaluate/run", tags=["Admin"])
+    async def admin_evaluate_run_alias():
+        from api.admin import run_live_admin_benchmark
+        return await run_live_admin_benchmark()
+
     # Mount MCP sub-app
     app.mount("/api/mcp", mcp_app)
 
