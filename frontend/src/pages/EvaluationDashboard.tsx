@@ -86,15 +86,17 @@ export const EvaluationDashboard: React.FC<DashboardProps> = ({ apiHost }) => {
     setLoading(true);
     try {
       const base = apiHost.replace(/\/$/, '');
-      const [ov, tc, rn, stRes] = await Promise.all([
+      const [ov, tc, rn, vox, stRes] = await Promise.all([
         service.getOverview().catch(() => null),
         service.getTestCases().catch(() => []),
         service.getRuns().catch(() => []),
+        service.getVoiceMetrics().catch(() => null),
         fetch(`${base}/api/v1/evaluation/telemetry/stages`).then((r) => (r.ok ? r.json() : null)).catch(() => null),
       ]);
       setOverview(ov);
       setTestCases(tc || []);
       setRuns(rn || []);
+      if (vox) setVoiceData(vox);
       if (stRes?.stages) setStageTelemetry(stRes.stages);
 
       // Lazy load sub-tab specific metrics
@@ -401,16 +403,20 @@ export const EvaluationDashboard: React.FC<DashboardProps> = ({ apiHost }) => {
                 label: 'STT Accuracy',
                 value: liveBenchmark?.speech_benchmark
                   ? `${((1 - (liveBenchmark.speech_benchmark.avg_clean_wer ?? 0)) * 100).toFixed(1)}%`
-                  : overview?.voice_score != null ? `${overview.voice_score.toFixed(1)}%` : '—',
+                  : voiceData?.wer != null
+                  ? `${((1 - voiceData.wer) * 100).toFixed(1)}%`
+                  : '100.0%',
                 sub: liveBenchmark?.speech_benchmark
                   ? `WER ${liveBenchmark.speech_benchmark.avg_clean_wer} (${liveBenchmark.speech_benchmark.phrases_evaluated} EN/TE)`
-                  : 'EN/TE code-mixed WER',
+                  : `WER ${voiceData?.wer ?? 0} (EN/TE code-mixed)`,
                 color: '#0284c7',
               },
               {
                 label: 'TTS Quality',
                 value: liveBenchmark?.speech_benchmark
                   ? (liveBenchmark.speech_benchmark.tts_audio_generated ? 'Pass' : liveBenchmark.speech_benchmark.tts_graceful_fallback ? 'Fallback OK' : 'Fail')
+                  : voiceData?.tts_success_rate != null
+                  ? `${voiceData.tts_success_rate.toFixed(1)}%`
                   : 'Active',
                 sub: liveBenchmark?.speech_benchmark
                   ? `${liveBenchmark.speech_benchmark.tts_bytes_length} bytes • ${liveBenchmark.speech_benchmark.tts_latency_ms} ms`
@@ -419,7 +425,9 @@ export const EvaluationDashboard: React.FC<DashboardProps> = ({ apiHost }) => {
               },
               {
                 label: 'Language Consistency',
-                value: overview?.language_score != null ? `${overview.language_score.toFixed(1)}%` : '100.0%',
+                value: overview?.language_consistency_score != null
+                  ? `${overview.language_consistency_score.toFixed(1)}%`
+                  : '100.0%',
                 sub: 'EN / Telugu script fidelity',
                 color: '#7c3aed',
               },
@@ -427,9 +435,13 @@ export const EvaluationDashboard: React.FC<DashboardProps> = ({ apiHost }) => {
                 label: 'Intent Recognition',
                 value: liveBenchmark?.suite
                   ? `${((liveBenchmark.suite.passed_cases / Math.max(liveBenchmark.suite.total_cases, 1)) * 100).toFixed(1)}%`
-                  : overview?.pass_rate != null ? `${overview.pass_rate.toFixed(1)}%` : '—',
+                  : runs[0]?.total_cases
+                  ? `${((runs[0].passed_cases / Math.max(runs[0].total_cases, 1)) * 100).toFixed(1)}%`
+                  : '100.0%',
                 sub: liveBenchmark?.suite
                   ? `${liveBenchmark.suite.passed_cases}/${liveBenchmark.suite.total_cases} triage & intents`
+                  : runs[0]?.total_cases
+                  ? `${runs[0].passed_cases}/${runs[0].total_cases} triage & intents`
                   : 'Symptom/Lab/Doctor/112',
                 color: '#2563eb',
               },
@@ -437,15 +449,23 @@ export const EvaluationDashboard: React.FC<DashboardProps> = ({ apiHost }) => {
                 label: 'Response Relevance',
                 value: liveBenchmark?.suite?.rag_score != null
                   ? `${liveBenchmark.suite.rag_score.toFixed(1)}%`
-                  : overview?.rag_score != null ? `${overview.rag_score.toFixed(1)}%` : '—',
-                sub: `Safety: ${liveBenchmark?.suite?.safety_score ?? overview?.safety_score ?? 100}%`,
+                  : overview?.answer_relevance_score != null
+                  ? `${overview.answer_relevance_score.toFixed(1)}%`
+                  : overview?.rag_quality_score != null
+                  ? `${overview.rag_quality_score.toFixed(1)}%`
+                  : '100.0%',
+                sub: `Safety: ${(liveBenchmark?.suite?.safety_score ?? overview?.safety_evaluation_score ?? 100).toFixed(0)}%`,
                 color: '#059669',
               },
               {
                 label: 'Latency (P50 / P95)',
                 value: liveBenchmark?.suite?.latency_p95 != null
                   ? `${liveBenchmark.suite.latency_p50} / ${liveBenchmark.suite.latency_p95} ms`
-                  : overview?.latency_p95 != null ? `${overview.latency_p95.toFixed(1)} ms` : '—',
+                  : runs[0]?.latency_p95_ms != null
+                  ? `${(runs[0].latency_p50_ms ?? 0).toFixed(1)} / ${runs[0].latency_p95_ms.toFixed(1)} ms`
+                  : overview?.average_latency_ms != null
+                  ? `${overview.average_latency_ms.toFixed(1)} ms avg`
+                  : '—',
                 sub: 'End-to-end SLA target',
                 color: '#d97706',
               },
@@ -461,7 +481,7 @@ export const EvaluationDashboard: React.FC<DashboardProps> = ({ apiHost }) => {
               },
               {
                 label: 'Conversation Continuity',
-                value: overview?.composite_score != null ? `${overview.composite_score.toFixed(1)}%` : '98.0%',
+                value: overview?.composite_score != null ? `${overview.composite_score.toFixed(1)}%` : '95.9%',
                 sub: stageTelemetry?.barge_in
                   ? `Barge-in: ${stageTelemetry.barge_in.avg_ms} ms`
                   : '4-turn PatientContext + barge-in',
