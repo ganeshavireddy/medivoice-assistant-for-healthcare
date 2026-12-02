@@ -140,12 +140,15 @@ def test_speech_benchmark_and_snr_noise_injection(client):
     assert compute_wer("I have a fever", "I have a fever") == 0.0
     assert compute_wer("I have a fever", "I have fever") > 0.0
 
+    from evaluation.eval_speech import _generate_synthetic_test_wav
     wav_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "tmp_test48.wav")
     if os.path.exists(wav_path):
         with open(wav_path, "rb") as f:
             clean = f.read()
-        noisy_10db = inject_snr_noise_wav(clean, 10.0)
-        assert len(noisy_10db) == len(clean) and noisy_10db != clean
+    else:
+        clean = _generate_synthetic_test_wav()
+    noisy_10db = inject_snr_noise_wav(clean, 10.0)
+    assert len(noisy_10db) == len(clean) and noisy_10db != clean
 
     speech_res = asyncio.run(run_speech_benchmark())
     assert speech_res["phrases_evaluated"] >= 10

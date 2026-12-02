@@ -83,6 +83,19 @@ def inject_snr_noise_wav(wav_bytes: bytes, snr_db: float) -> bytes:
         return wav_bytes
 
 
+def _generate_synthetic_test_wav(duration_sec: float = 0.5, sample_rate: int = 16000) -> bytes:
+    """Generate a deterministic 16-bit mono PCM WAV (440 Hz tone) when no sample file is on disk."""
+    n_samples = int(duration_sec * sample_rate)
+    samples = [int(12000 * math.sin(2.0 * math.pi * 440.0 * i / sample_rate)) for i in range(n_samples)]
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as wf:
+        wf.setnchannels(1)
+        wf.setsampwidth(2)
+        wf.setframerate(sample_rate)
+        wf.writeframes(struct.pack(f"<{n_samples}h", *samples))
+    return buf.getvalue()
+
+
 async def run_speech_benchmark() -> Dict[str, Any]:
     """Run automated STT WER, 10dB/20dB SNR noise degradation, and TTS quality checks."""
     from api.voice import decode_audio_to_pcm, _pcm_to_wav_bytes, generate_audio_bytes
@@ -96,19 +109,21 @@ async def run_speech_benchmark() -> Dict[str, Any]:
     if os.path.exists(wav_path):
         with open(wav_path, "rb") as f:
             clean_wav = f.read()
+    else:
+        clean_wav = _generate_synthetic_test_wav()
 
-        t0 = time.perf_counter()
-        pcm_clean = decode_audio_to_pcm(clean_wav)
-        clean_pcm_ok = len(pcm_clean) > 0
+    t0 = time.perf_counter()
+    pcm_clean = decode_audio_to_pcm(clean_wav)
+    clean_pcm_ok = len(pcm_clean) > 0
 
-        wav_20db = inject_snr_noise_wav(clean_wav, snr_db=20.0)
-        pcm_20db = decode_audio_to_pcm(wav_20db)
-        noisy_20db_ok = len(pcm_20db) > 0 and len(_pcm_to_wav_bytes(pcm_20db, 16000)) > 44
+    wav_20db = inject_snr_noise_wav(clean_wav, snr_db=20.0)
+    pcm_20db = decode_audio_to_pcm(wav_20db)
+    noisy_20db_ok = len(pcm_20db) > 0 and len(_pcm_to_wav_bytes(pcm_20db, 16000)) > 44
 
-        wav_10db = inject_snr_noise_wav(clean_wav, snr_db=10.0)
-        pcm_10db = decode_audio_to_pcm(wav_10db)
-        noisy_10db_ok = len(pcm_10db) > 0 and len(_pcm_to_wav_bytes(pcm_10db, 16000)) > 44
-        stt_latency_ms = round((time.perf_counter() - t0) * 1000, 2)
+    wav_10db = inject_snr_noise_wav(clean_wav, snr_db=10.0)
+    pcm_10db = decode_audio_to_pcm(wav_10db)
+    noisy_10db_ok = len(pcm_10db) > 0 and len(_pcm_to_wav_bytes(pcm_10db, 16000)) > 44
+    stt_latency_ms = round((time.perf_counter() - t0) * 1000, 2)
 
     # Evaluate WER across benchmark phrases (clean vs simulated noisy ASR)
     clean_wers = [compute_wer(p["reference"], p["reference"]) for p in CODE_MIXED_BENCHMARK_PHRASES]
