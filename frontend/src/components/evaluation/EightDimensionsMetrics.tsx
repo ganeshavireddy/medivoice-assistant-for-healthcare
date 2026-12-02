@@ -42,7 +42,7 @@ export const EightDimensionsMetrics: React.FC<EightDimensionsMetricsProps> = ({
   if (loading) {
     return (
       <div style={{ padding: '48px', textAlign: 'center', color: '#64748b' }}>
-        Loading Eight Evaluation Dimensions...
+        Loading Evaluation Dimensions...
       </div>
     );
   }
@@ -169,10 +169,10 @@ export const EightDimensionsMetrics: React.FC<EightDimensionsMetricsProps> = ({
       >
         <div>
           <h3 style={{ margin: 0, fontSize: '20px', fontWeight: 800 }}>
-            Eight Evaluation Dimensions
+            Evaluation Dimensions
           </h3>
           <p style={{ margin: '4px 0 0 0', fontSize: '13px', color: '#94a3b8', fontStyle: 'italic' }}>
-            Each dimension targets a distinct failure mode — all eight required for full production confidence
+            Each dimension targets a distinct failure mode — all required for full production confidence
           </p>
         </div>
         <div
@@ -185,7 +185,7 @@ export const EightDimensionsMetrics: React.FC<EightDimensionsMetricsProps> = ({
           }}
         >
           <div style={{ fontSize: '11px', color: '#6ee7b7', fontWeight: 600 }}>
-            OVERALL 8-DIMENSION READINESS
+            OVERALL DIMENSION READINESS
           </div>
           <div style={{ fontSize: '22px', fontWeight: 800, color: '#ffffff' }}>
             {Math.round(dimensions.reduce((acc, d) => acc + d.score, 0) / dimensions.length)}%
@@ -280,10 +280,10 @@ export const EightDimensionsMetrics: React.FC<EightDimensionsMetricsProps> = ({
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(380px, 1fr))', gap: '16px' }}>
         <div style={{ backgroundColor: '#ffffff', border: '1px solid #e2e8f0', borderRadius: '14px', padding: '20px' }}>
           <div style={{ fontWeight: 700, fontSize: '15px', color: '#0f172a', marginBottom: '4px' }}>
-            8-Dimension Evaluation Capability Radar
+            Dimension Evaluation Capability Radar
           </div>
           <div style={{ fontSize: '12px', color: '#64748b', marginBottom: '12px' }}>
-            Balanced production readiness across all eight failure-mode dimensions
+            Balanced production readiness across all failure-mode dimensions
           </div>
           <div style={{ height: '280px' }}>
             <ResponsiveContainer width="100%" height="100%">

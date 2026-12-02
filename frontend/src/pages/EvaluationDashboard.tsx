@@ -183,7 +183,7 @@ export const EvaluationDashboard: React.FC<DashboardProps> = ({ apiHost }) => {
 
   const tabs: Array<{ id: TabType; label: string; icon: any }> = [
     { id: 'overview', label: 'Evaluation Dashboard', icon: Activity },
-    { id: 'dimensions', label: '8 Dimensions', icon: Layers },
+    { id: 'dimensions', label: 'Dimension', icon: Layers },
     { id: 'rag', label: 'RAG Retrieval', icon: Search },
     { id: 'llm', label: 'LLM Response', icon: CheckCircle2 },
     { id: 'safety', label: 'Medical Safety', icon: ShieldAlert },
@@ -360,7 +360,7 @@ export const EvaluationDashboard: React.FC<DashboardProps> = ({ apiHost }) => {
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', flexWrap: 'wrap', gap: '8px' }}>
             <div>
               <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 700, color: '#0f172a' }}>
-                8-Criteria Live Voice &amp; Clinical Evaluation
+                Criteria Live Voice &amp; Clinical Evaluation
               </h3>
               <p style={{ margin: '2px 0 0 0', fontSize: '12px', color: '#64748b' }}>
                 {liveBenchmark
