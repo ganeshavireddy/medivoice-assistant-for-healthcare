@@ -575,6 +575,9 @@ export default function App() {
   const currentAudioRef = useRef<HTMLAudioElement | null>(null);
   const inFlightAbortRef = useRef<AbortController | null>(null);
   const bargeInCleanupRef = useRef<(() => void) | null>(null);
+  const ttsSeqRef = useRef<number>(0);
+  const ttsFetchAbortRef = useRef<AbortController | null>(null);
+  const isRecordingRef = useRef<boolean>(false);
 
   // Doctors State
   const [doctors, setDoctors] = useState<Doctor[]>([]);
@@ -748,12 +751,18 @@ export default function App() {
   // AUDIO PLAYBACK (TEXT-TO-SPEECH)
   // -------------------------------------------------------------------------
   const stopAudio = () => {
+    ttsSeqRef.current += 1;
+    if (ttsFetchAbortRef.current) {
+      ttsFetchAbortRef.current.abort();
+      ttsFetchAbortRef.current = null;
+    }
     if (bargeInCleanupRef.current) {
       bargeInCleanupRef.current();
       bargeInCleanupRef.current = null;
     }
     if (currentAudioRef.current) {
       currentAudioRef.current.pause();
+      currentAudioRef.current.src = '';
       currentAudioRef.current = null;
     }
     if ('speechSynthesis' in window) {
@@ -765,13 +774,16 @@ export default function App() {
 
   // Web Audio API Barge-In Monitor: detects user speech > 300ms while TTS is playing
   const startBargeInMonitor = async () => {
+    if (isRecordingRef.current) return;
     if (bargeInCleanupRef.current) {
       bargeInCleanupRef.current();
       bargeInCleanupRef.current = null;
     }
     try {
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return;
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const stream = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
+      });
       const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
       if (!AudioCtx) {
         stream.getTracks().forEach((t) => t.stop());
@@ -796,10 +808,10 @@ export default function App() {
       bargeInCleanupRef.current = cleanup;
 
       const tick = () => {
-        if (stopped) return;
+        if (stopped || isRecordingRef.current) return;
         analyser.getByteFrequencyData(buf);
         const avg = buf.reduce((a, b) => a + b, 0) / buf.length;
-        if (avg > 28) {
+        if (avg > 42) {
           if (speechStartMs === null) {
             speechStartMs = performance.now();
           } else if (performance.now() - speechStartMs > 300) {
@@ -819,6 +831,10 @@ export default function App() {
                 reaction_time_ms: reactionMs,
               }),
             }).catch(() => {});
+            // Immediately start mic recording so the user's interrupting speech is captured
+            if (!isRecordingRef.current) {
+              startRecording();
+            }
             return;
           }
         } else {
@@ -840,11 +856,13 @@ export default function App() {
     }
 
     stopAudio();
+    const mySeq = ttsSeqRef.current;
     setLoadingAudioId(msgId);
 
     try {
       // 1. Try Backend Neural Edge-TTS (with 5s timeout so Web Speech fallback triggers promptly)
       const controller = new AbortController();
+      ttsFetchAbortRef.current = controller;
       const timeoutId = setTimeout(() => controller.abort(), 5000);
       const res = await fetch(`${API_BASE}/voice/speak`, {
         method: 'POST',
@@ -853,27 +871,41 @@ export default function App() {
         signal: controller.signal,
       });
       clearTimeout(timeoutId);
+      if (ttsSeqRef.current !== mySeq) return;
 
       if (res.ok) {
         const data = await res.json();
+        if (ttsSeqRef.current !== mySeq) return;
         if (data.audio_url) {
           const audioUrl = data.audio_url.startsWith('http') ? data.audio_url : `${API_HOST}${data.audio_url}`;
           const audio = new Audio(audioUrl);
           currentAudioRef.current = audio;
 
           audio.onplay = () => {
+            if (ttsSeqRef.current !== mySeq) {
+              audio.pause();
+              return;
+            }
             setLoadingAudioId(null);
             setPlayingMessageId(msgId);
             startBargeInMonitor();
           };
 
           audio.onended = () => {
+            if (bargeInCleanupRef.current) {
+              bargeInCleanupRef.current();
+              bargeInCleanupRef.current = null;
+            }
             setPlayingMessageId(null);
-            currentAudioRef.current = null;
+            if (currentAudioRef.current === audio) {
+              currentAudioRef.current = null;
+            }
           };
 
           audio.onerror = () => {
-            fallbackWebSpeech(text, lang, msgId);
+            if (ttsSeqRef.current === mySeq) {
+              fallbackWebSpeech(text, lang, msgId, mySeq);
+            }
           };
 
           await audio.play();
@@ -881,14 +913,19 @@ export default function App() {
         }
       }
 
-      fallbackWebSpeech(text, lang, msgId);
+      if (ttsSeqRef.current === mySeq) {
+        fallbackWebSpeech(text, lang, msgId, mySeq);
+      }
     } catch (err) {
+      if (ttsSeqRef.current !== mySeq) return;
       console.warn('Backend TTS failed, using Web Speech API fallback:', err);
-      fallbackWebSpeech(text, lang, msgId);
+      fallbackWebSpeech(text, lang, msgId, mySeq);
     }
   };
 
-  const fallbackWebSpeech = (text: string, lang: string, msgId: string) => {
+  const fallbackWebSpeech = (text: string, lang: string, msgId: string, seq?: number) => {
+    const activeSeq = seq ?? ttsSeqRef.current;
+    if (ttsSeqRef.current !== activeSeq) return;
     setLoadingAudioId(null);
     if (!('speechSynthesis' in window)) {
       setPlayingMessageId(null);
@@ -909,6 +946,10 @@ export default function App() {
     utterance.lang = lang === 'te' ? 'te-IN' : 'en-US';
 
     utterance.onstart = () => {
+      if (ttsSeqRef.current !== activeSeq) {
+        window.speechSynthesis.cancel();
+        return;
+      }
       setPlayingMessageId(msgId);
     };
 
@@ -922,6 +963,7 @@ export default function App() {
 
     // Short delay after cancel() prevents Chromium from silently dropping the utterance
     setTimeout(() => {
+      if (ttsSeqRef.current !== activeSeq) return;
       try {
         window.speechSynthesis.speak(utterance);
       } catch {
@@ -1159,6 +1201,7 @@ export default function App() {
         console.warn('AudioContext meter notice:', e);
       }
 
+      isRecordingRef.current = true;
       setIsRecording(true);
       setMicStatusMsg(
         language === 'te'
@@ -1303,6 +1346,7 @@ export default function App() {
     }
 
     const collectedText = (transcriptRef.current || liveTranscript).trim();
+    isRecordingRef.current = false;
     setIsRecording(false);
 
     // 1. If native speech recognition captured words, send immediately!
