@@ -195,6 +195,24 @@ async def transcribe_audio(
 
     # 1. Decode to 16kHz mono PCM if possible (handles WebM, OGG, MP4, WAV)
     pcm_bytes = decode_audio_to_pcm(content)
+    peak_amp = 0
+    if pcm_bytes:
+        try:
+            import struct
+            n_s = len(pcm_bytes) // 2
+            if n_s > 0:
+                samples = struct.unpack(f"<{n_s}h", pcm_bytes[: n_s * 2])
+                peak_amp = max((abs(s) for s in samples), default=0)
+                # Normalize quiet mic recordings (keep silence/floor untouched)
+                if 80 < peak_amp < 12000:
+                    gain = min(20.0, 22000.0 / peak_amp)
+                    norm_samples = [max(-32768, min(32767, int(s * gain))) for s in samples]
+                    pcm_bytes = struct.pack(f"<{n_s}h", *norm_samples)
+        except Exception as norm_err:
+            logger.debug(f"PCM normalization notice: {norm_err}")
+
+    logger.info(f"STT input: bytes={len(content)}, pcm_bytes={len(pcm_bytes)}, peak_amp={peak_amp}, lang={detected_lang}")
+
     if pcm_bytes:
         try:
             import speech_recognition as sr
@@ -202,12 +220,13 @@ async def transcribe_audio(
             audio_data = sr.AudioData(pcm_bytes, 16000, 2)
             try:
                 transcription = r.recognize_google(audio_data, language=primary_lang)
-            except Exception:
+            except Exception as g1_err:
+                logger.debug(f"Google STT primary ({primary_lang}) notice: {g1_err}")
                 try:
                     transcription = r.recognize_google(audio_data, language=secondary_lang)
                     detected_lang = "en" if secondary_lang == "en-US" else "te"
-                except Exception:
-                    pass
+                except Exception as g2_err:
+                    logger.debug(f"Google STT secondary ({secondary_lang}) notice: {g2_err}")
         except Exception as e:
             logger.debug(f"PCM transcription error: {e}")
 
