@@ -213,20 +213,30 @@ async def transcribe_audio(
 
     logger.info(f"STT input: bytes={len(content)}, pcm_bytes={len(pcm_bytes)}, peak_amp={peak_amp}, lang={detected_lang}")
 
+    def _google_stt_with_conf(rec, audio_obj, loc: str):
+        try:
+            raw = rec.recognize_google(audio_obj, language=loc, show_all=True)
+            if isinstance(raw, dict) and raw.get("alternative"):
+                best = raw["alternative"][0]
+                return (best.get("transcript", "").strip(), float(best.get("confidence", 0.75)))
+        except Exception as err:
+            logger.debug(f"Google STT ({loc}) notice: {err}")
+        return ("", 0.0)
+
     if pcm_bytes:
         try:
             import speech_recognition as sr
             r = sr.Recognizer()
             audio_data = sr.AudioData(pcm_bytes, 16000, 2)
-            try:
-                transcription = r.recognize_google(audio_data, language=primary_lang)
-            except Exception as g1_err:
-                logger.debug(f"Google STT primary ({primary_lang}) notice: {g1_err}")
-                try:
-                    transcription = r.recognize_google(audio_data, language=secondary_lang)
+            t1, c1 = _google_stt_with_conf(r, audio_data, primary_lang)
+            transcription = t1
+            # If primary is English and confidence is moderate/low (e.g. user spoke Telugu while EN toggle is active),
+            # also check Telugu (te-IN) and pick the higher-confidence transcript.
+            if not transcription or (primary_lang == "en-US" and c1 < 0.88):
+                t2, c2 = _google_stt_with_conf(r, audio_data, secondary_lang)
+                if t2 and (not transcription or c2 > c1 + 0.02):
+                    transcription = t2
                     detected_lang = "en" if secondary_lang == "en-US" else "te"
-                except Exception as g2_err:
-                    logger.debug(f"Google STT secondary ({secondary_lang}) notice: {g2_err}")
         except Exception as e:
             logger.debug(f"PCM transcription error: {e}")
 
