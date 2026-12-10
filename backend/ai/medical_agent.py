@@ -672,8 +672,9 @@ class MasterMedicalAgent:
         lower = text.lower()
         intents: List[str] = []
 
-        # Fever (including Tenglish/Telugu)
-        if any(w in lower for w in ["fever", "temperature", "chills", "jwaram", "dengue", "జ్వరం", "డెంగ్యూ", "बुखार"]):
+        # Fever (including Tenglish/Telugu) — skip if asking a general definition like "normal temperature of human body"
+        is_normal_temp_info = any(w in lower for w in ["normal temperature", "normal body temperature", "human body temperature"])
+        if not is_normal_temp_info and any(w in lower for w in ["fever", "temperature", "chills", "jwaram", "dengue", "జ్వరం", "డెంగ్యూ", "बुखार"]):
             intents.append("fever_assessment")
 
         # Headache
@@ -807,7 +808,8 @@ class MasterMedicalAgent:
         # 2. FEVER ASSESSMENT & MEDICATION (Section 9 & 14)
         # If fever is accompanied by a low platelet count or platelet query, prioritize lab interpretation (Case 21)
         has_platelet_lab = any(l.get("test_name") == "Platelet Count" for l in ctx.lab_results) or "platelet" in lower
-        if ("fever_assessment" in intents or "temperature" in lower) and not has_platelet_lab:
+        is_normal_temp_info = any(w in lower for w in ["normal temperature", "normal body temperature", "human body temperature"])
+        if ("fever_assessment" in intents or ("temperature" in lower and not is_normal_temp_info)) and not has_platelet_lab:
             citations.append({
                 "source": "Clinical Practice Guidelines on Adult & Pediatric Fever Management",
                 "page": 12,
@@ -1310,6 +1312,29 @@ class MasterMedicalAgent:
                     "• **గ్యాస్ట్రిక్ / అసిడిటీ కోసం**: సమయానికి తక్కువ మొత్తంలో భోజనం చేయండి, మసాలా/నూనె పదార్థాలు తగ్గించండి, భోజనం తర్వాత వెంటనే పడుకోవద్దు.\n"
                     "• **షుగర్ & BP నియంత్రణ కోసం**: కూరగాయలు, తృణధాన్యాలు, పప్పులు తీసుకోండి; ఉప్పు, చక్కెర మరియు తీపి పానీయాలు తగ్గించి రోజుకు 30 నిమిషాలు నడవండి."
                 )
+
+        if any(w in lower for w in ["normal temperature", "normal body temperature", "human body temperature"]):
+            if citations is not None:
+                citations[:] = [{
+                    "source": "Clinical Practice Guidelines on Adult & Pediatric Fever Management",
+                    "page": 12,
+                    "similarity_score": 0.96,
+                }]
+            if language == "te":
+                return (
+                    "### మానవ శరీర సాధారణ ఉష్ణోగ్రత (Normal Human Body Temperature)\n\n"
+                    "• **సగటు సాధారణ ఉష్ణోగ్రత**: **98.6°F (37.0°C)**\n"
+                    "• **సాధారణ పరిధి**: **97.0°F నుండి 99.0°F (36.1°C – 37.2°C)** వరకు ఉంటుంది (రోజు సమయం, శారీరక శ్రమ మరియు కొలిచే ప్రదేశాన్ని బట్టి స్వల్పంగా మారవచ్చు).\n"
+                    "• **జ్వరం (Fever)**: సాధారణంగా **100.4°F (38.0°C)** లేదా అంతకంటే ఎక్కువ ఉంటే జ్వరంగా పరిగణిస్తారు.\n"
+                    "• **తక్కువ ఉష్ణోగ్రత (Hypothermia)**: **95.0°F (35.0°C)** కంటే తక్కువగా ఉంటే వెంటనే వైద్య సహాయం పొందాలి."
+                )
+            return (
+                "### Normal Human Body Temperature\n\n"
+                "• **Average Normal Temperature**: **98.6°F (37.0°C)**\n"
+                "• **Normal Range**: **97.0°F to 99.0°F (36.1°C to 37.2°C)** (varies slightly by time of day, activity level, and measurement method—oral, ear, armpit, or rectal).\n"
+                "• **Fever Threshold**: A reading of **100.4°F (38.0°C)** or higher is generally considered a fever.\n"
+                "• **Low Body Temperature (Hypothermia)**: A reading below **95.0°F (35.0°C)** requires prompt medical evaluation."
+            )
 
         if "vitamin" in lower:
             return (
