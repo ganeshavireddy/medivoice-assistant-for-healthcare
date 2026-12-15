@@ -94,6 +94,16 @@ class MasterMedicalAgent:
         if emergency_check:
             ctx.emergency_indicators.append(emergency_check.get("indicator", "emergency"))
             self.state_manager.record_turn(user_id, user_text, emergency_check["text"])
+            try:
+                from integrations.n8n_client import emit_n8n_event_background
+                emit_n8n_event_background("emergency_detected", {
+                    "user_id": user_id,
+                    "indicator": emergency_check.get("indicator", "emergency"),
+                    "query": user_text[:300],
+                    "language": language,
+                })
+            except Exception:
+                pass
             return {
                 "response_text": emergency_check["text"],
                 "citations": [],
@@ -128,6 +138,12 @@ class MasterMedicalAgent:
             booking_res = self._handle_appointment_booking(user_text, user_id, language)
             if booking_res:
                 self.state_manager.record_turn(user_id, user_text, booking_res["text"])
+                if booking_res.get("appointment"):
+                    try:
+                        from integrations.n8n_client import emit_n8n_event_background
+                        emit_n8n_event_background("appointment_booked", booking_res["appointment"])
+                    except Exception:
+                        pass
                 return {
                     "response_text": booking_res["text"],
                     "citations": [],

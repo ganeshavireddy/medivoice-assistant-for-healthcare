@@ -144,6 +144,18 @@ async def run_live_admin_benchmark():
     except Exception:
         pass
 
+    try:
+        from integrations.n8n_client import emit_n8n_event_background
+        emit_n8n_event_background("evaluation_completed", {
+            "run_id": suite_res.get("run_id"),
+            "total_cases": suite_res.get("total_cases"),
+            "passed_cases": suite_res.get("passed_cases"),
+            "composite_score": suite_res.get("composite_score"),
+            "avg_clean_wer": speech_res.get("avg_clean_wer"),
+        })
+    except Exception:
+        pass
+
     return {
         "status": "completed",
         "timestamp": datetime.utcnow().isoformat(),

@@ -1,0 +1,182 @@
+{
+  "name": "MediVoice AI - Clinical Alerts & Appointment Automation",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "medivoice-events",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "webhook-medivoice-in",
+      "name": "MediVoice Event Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [240, 300]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.body.event }}",
+                    "rightValue": "emergency_detected",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ]
+              },
+              "renameOutput": true,
+              "outputKey": "Emergency"
+            },
+            {
+              "conditions": {
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.body.event }}",
+                    "rightValue": "appointment_booked",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ]
+              },
+              "renameOutput": true,
+              "outputKey": "Appointment"
+            },
+            {
+              "conditions": {
+                "conditions": [
+                  {
+                    "leftValue": "={{ $json.body.event }}",
+                    "rightValue": "evaluation_completed",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ]
+              },
+              "renameOutput": true,
+              "outputKey": "Evaluation"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "switch-event-type",
+      "name": "Route MediVoice Event",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3,
+      "position": [500, 300]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "emg-msg",
+              "name": "alert_message",
+              "value": "=CRITICAL EMERGENCY ({{ $json.body.data.indicator }}): Patient {{ $json.body.data.user_id }} - {{ $json.body.data.query }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "format-emergency",
+      "name": "Format Emergency Alert",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [780, 140]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "appt-msg",
+              "name": "reminder_message",
+              "value": "=Appointment Confirmed #{{ $json.body.data.id }} at {{ $json.body.data.appointment_time }} ({{ $json.body.data.reason }})",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "format-appointment",
+      "name": "Format Appointment Confirmation",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [780, 300]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "eval-msg",
+              "name": "eval_summary",
+              "value": "=MediVoice Live Benchmark: {{ $json.body.data.passed_cases }}/{{ $json.body.data.total_cases }} passed (Composite: {{ $json.body.data.composite_score }}%)",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "format-evaluation",
+      "name": "Format Evaluation Report",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [780, 460]
+    }
+  ],
+  "connections": {
+    "MediVoice Event Webhook": {
+      "main": [
+        [
+          {
+            "node": "Route MediVoice Event",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route MediVoice Event": {
+      "main": [
+        [
+          {
+            "node": "Format Emergency Alert",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Format Appointment Confirmation",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Format Evaluation Report",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  }
+}
