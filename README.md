@@ -36,16 +36,16 @@ MediVoice AI addresses these problems by providing an accessible, multilingual, 
 
 ### Core Features
 
-1. **Voice & Text Interaction**: Patients can communicate using microphone input or typed text
-2. **Multilingual Support**: English and Telugu language support throughout the interface
-3. **Speech-to-Text**: Using Faster-Whisper for accurate transcription
-4. **Text-to-Speech**: Using Edge TTS for natural voice responses
-5. **Medical RAG**: Retrieval-Augmented Generation using ChromaDB with trusted medical documents
-6. **Medical Report Upload & Explanation**: Upload blood tests, CBC, lipid profiles, thyroid reports, etc.
-7. **Doctor Directory**: Search doctors by specialization and department
-8. **Appointment Management**: Check availability and book appointments
-9. **Patient Authentication**: Secure JWT authentication with role-based access control
-10. **Conversation History**: Maintain context across interactions
+1. **Secure Login & Admin Portal**: Users sign in or register first; Admin credentials (`admin@medivoice.ai` / `Admin@123`) automatically open the **AI Evaluation Dashboard**, while patients access Home, Voice Assistant, Doctors, Reports, and Appointments.
+2. **Per-User Persistent Memory (`GET /api/v1/voice/history`)**: Every user's conversation turns, allergies, vitals, and lab results are persisted in SQLite (`PatientSessionState`) and restored automatically across logins.
+3. **Voice, Barge-In & Text Interaction**: Captures mic speech via `MediaRecorder` + 16-bit PCM WAV + Web Speech API, with **Web Audio API barge-in** (>300 ms speech interrupts TTS and starts recording).
+4. **Multilingual & Tenglish Support**: Full English, Telugu script (`\u0C00–\u0C7F`), and code-mixed Tenglish understanding with dual-language confidence-scored Google STT (`en-US` vs. `te-IN`) + Faster-Whisper offline fallback.
+5. **Text-to-Speech**: Neural Edge-TTS (`en-US-JennyNeural`, `te-IN-ShrutiNeural`) with a 5s timeout, sequence guards against overlap, and Web Speech fallback.
+6. **Hybrid Medical RAG**: Combines deterministic 128-dim MD5 ChromaDB embeddings with in-memory BM25 (`HybridClinicalSearchEngine`, `top_k = 5`, 1 guideline per chunk) across ACC/AHA, ADA, ATA, WHO, KDIGO, MASLD, medication safety, and emergency toxicology guides.
+7. **Medical Report & 15+ Lab Biomarker Interpretation**: Interprets CBC, Lipid Panel, Kidney (`creatinine`, `eGFR`), Liver (`ALT`/`AST`), Thyroid (`TSH`), `HbA1c`, Glucose, Vitamins D/B12, Ferritin, Uric Acid, ESR/CRP, and Blood Pressure.
+8. **Conversational Appointment Operations & MCP**: Specialist matching, availability checks, booking, rescheduling/time corrections, cancellation, and double-booking prevention.
+9. **n8n Workflow Automation**: Two-way webhooks (`emergency_detected`, `appointment_booked`, `evaluation_completed` outbound + `POST /api/v1/integrations/n8n/webhook` inbound) with an importable template ([n8n_medivoice_workflow.json](backend/integrations/n8n_medivoice_workflow.json)) and live UI panel.
+10. **Live 8-Dimension Evaluation & 158-Test CI/CD**: Tracks STT WER, 10 dB/20 dB SNR noise robustness, TTS quality, language consistency, intent recognition, response relevance, P50/P95 & stage latencies (`STT`, `RAG`, `LLM_TTFT`, `TTS`, `BARGE_IN`), and conversation continuity via **Run Live Benchmark** (`POST /api/admin/evaluate/run`) and 158 automated `pytest` cases.
 
 ### AI-Powered Features
 
