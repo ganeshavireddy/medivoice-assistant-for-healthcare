@@ -78,6 +78,7 @@ export const EvaluationDashboard: React.FC<DashboardProps> = ({ apiHost }) => {
   const [runs, setRuns] = useState<EvaluationRun[]>([]);
   const [liveBenchmark, setLiveBenchmark] = useState<any | null>(null);
   const [stageTelemetry, setStageTelemetry] = useState<Record<string, any> | null>(null);
+  const [n8nStatus, setN8nStatus] = useState<any | null>(null);
   const [loading, setLoading] = useState<boolean>(true);
 
   const service = new EvaluationService(apiHost);
@@ -86,18 +87,20 @@ export const EvaluationDashboard: React.FC<DashboardProps> = ({ apiHost }) => {
     setLoading(true);
     try {
       const base = apiHost.replace(/\/$/, '');
-      const [ov, tc, rn, vox, stRes] = await Promise.all([
+      const [ov, tc, rn, vox, stRes, n8nRes] = await Promise.all([
         service.getOverview().catch(() => null),
         service.getTestCases().catch(() => []),
         service.getRuns().catch(() => []),
         service.getVoiceMetrics().catch(() => null),
         fetch(`${base}/api/v1/evaluation/telemetry/stages`).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+        fetch(`${base}/api/v1/integrations/n8n/status`).then((r) => (r.ok ? r.json() : null)).catch(() => null),
       ]);
       setOverview(ov);
       setTestCases(tc || []);
       setRuns(rn || []);
       if (vox) setVoiceData(vox);
       if (stRes?.stages) setStageTelemetry(stRes.stages);
+      if (n8nRes) setN8nStatus(n8nRes);
 
       // Lazy load sub-tab specific metrics
       if (activeSubTab === 'rag') {
@@ -502,6 +505,138 @@ export const EvaluationDashboard: React.FC<DashboardProps> = ({ apiHost }) => {
                 <div style={{ fontSize: '11px', color: '#475569', marginTop: '2px' }}>{item.sub}</div>
               </div>
             ))}
+          </div>
+        </div>
+      )}
+
+      {/* n8n Workflow Automation Panel */}
+      {n8nStatus && (
+        <div
+          style={{
+            backgroundColor: '#ffffff',
+            borderRadius: '14px',
+            border: '1px solid #e2e8f0',
+            padding: '16px 20px',
+            boxShadow: '0 1px 3px rgba(0,0,0,0.04)',
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '12px' }}>
+            <div>
+              <h3 style={{ margin: 0, fontSize: '15px', fontWeight: 700, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <span>n8n Workflow Automation</span>
+                <span
+                  style={{
+                    fontSize: '11px',
+                    fontWeight: 700,
+                    padding: '2px 8px',
+                    borderRadius: '999px',
+                    backgroundColor: n8nStatus.enabled ? '#dcfce7' : '#fef3c7',
+                    color: n8nStatus.enabled ? '#166534' : '#92400e',
+                  }}
+                >
+                  {n8nStatus.enabled ? 'Webhook Connected' : 'Local Mode (Set N8N_WEBHOOK_URL)'}
+                </span>
+              </h3>
+              <p style={{ margin: '2px 0 0 0', fontSize: '12px', color: '#64748b' }}>
+                Inbound Endpoint: <code>{n8nStatus.inbound_webhook_path}</code> • Template: <code>backend/integrations/n8n_medivoice_workflow.json</code>
+              </p>
+            </div>
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+              <button
+                onClick={async () => {
+                  const base = apiHost.replace(/\/$/, '');
+                  const r = await fetch(`${base}/api/v1/integrations/n8n/test`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ message: 'Test ping from MediVoice AI Dashboard' }),
+                  });
+                  const d = await r.json().catch(() => ({}));
+                  setNotification(`n8n Test Ping: ${d.status || 'sent'} (${d.event || 'medivoice_ping'})`);
+                  await loadAllMetrics();
+                }}
+                style={{
+                  backgroundColor: '#ea580c',
+                  color: '#ffffff',
+                  border: 'none',
+                  padding: '7px 12px',
+                  borderRadius: '8px',
+                  fontSize: '12px',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                }}
+              >
+                Send Test Ping to n8n
+              </button>
+              <button
+                onClick={async () => {
+                  const base = apiHost.replace(/\/$/, '');
+                  const r = await fetch(`${base}/api/v1/integrations/n8n/webhook`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ action: 'chat', message: 'What is the normal temperature of human body?' }),
+                  });
+                  const d = await r.json().catch(() => ({}));
+                  setNotification(`n8n Inbound Chat OK: "${(d.response_text || '').slice(0, 90)}..."`);
+                }}
+                style={{
+                  backgroundColor: '#0f172a',
+                  color: '#ffffff',
+                  border: 'none',
+                  padding: '7px 12px',
+                  borderRadius: '8px',
+                  fontSize: '12px',
+                  fontWeight: 700,
+                  cursor: 'pointer',
+                }}
+              >
+                Test Inbound n8n Chat
+              </button>
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '12px', fontSize: '12px' }}>
+            {[
+              '1. MediVoice Event Webhook',
+              '→',
+              '2. Switch (Emergency / Appointment / Evaluation)',
+              '→',
+              '3. Format & Notify (Slack / WhatsApp / Email)',
+            ].map((step, idx) => (
+              <span
+                key={idx}
+                style={
+                  step === '→'
+                    ? { color: '#94a3b8', fontWeight: 700 }
+                    : { backgroundColor: '#f8fafc', border: '1px solid #e2e8f0', padding: '5px 10px', borderRadius: '8px', fontWeight: 600, color: '#334155' }
+                }
+              >
+                {step}
+              </span>
+            ))}
+          </div>
+
+          <div style={{ fontSize: '12px', color: '#475569' }}>
+            <strong>Recent Outbound n8n Events ({(n8nStatus.recent_events || []).length}):</strong>{' '}
+            {(n8nStatus.recent_events || []).length === 0 ? (
+              <span>No events dispatched yet — click &quot;Send Test Ping to n8n&quot; or &quot;Run Live Benchmark&quot;.</span>
+            ) : (
+              <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '6px' }}>
+                {(n8nStatus.recent_events || []).slice(0, 6).map((ev: any, i: number) => (
+                  <span
+                    key={i}
+                    style={{
+                      backgroundColor: '#f1f5f9',
+                      border: '1px solid #cbd5e1',
+                      padding: '3px 8px',
+                      borderRadius: '6px',
+                      fontSize: '11px',
+                    }}
+                  >
+                    <strong>{ev.event}</strong> • {ev.status}
+                  </span>
+                ))}
+              </div>
+            )}
           </div>
         </div>
       )}
