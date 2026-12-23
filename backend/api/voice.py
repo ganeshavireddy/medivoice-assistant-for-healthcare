@@ -362,6 +362,27 @@ async def get_audio_file(filename: str):
     raise HTTPException(status_code=404, detail="Audio file not found")
 
 
+@router.get("/history")
+async def get_voice_history(
+    session_id: Optional[str] = Query(default=None),
+    current_user: Optional[Dict[str, Any]] = Depends(get_optional_user),
+):
+    """Return persisted conversation turns and patient context for the logged-in user."""
+    if current_user and current_user.get("id"):
+        user_id = int(current_user["id"])
+    elif session_id:
+        user_id = 100000 + (int(hashlib.md5(str(session_id).encode("utf-8")).hexdigest()[:8], 16) % 900000)
+    else:
+        user_id = 1
+
+    ctx = medical_agent.state_manager.get_context(user_id)
+    return {
+        "user_id": user_id,
+        "turns": list(ctx.turns),
+        "patient_state": ctx.to_dict(),
+    }
+
+
 @router.post("/chat")
 async def voice_chat(
     request: dict,

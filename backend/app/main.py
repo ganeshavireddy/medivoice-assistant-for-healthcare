@@ -68,6 +68,22 @@ async def lifespan(app: FastAPI):
                 db.add_all(sample_doctors)
                 db.commit()
                 logger.info("Seeded initial doctors.")
+
+            from datetime import datetime
+            from database import User
+            from security import hash_password
+            if not db.query(User).filter(User.email == "admin@medivoice.ai").first():
+                admin_user = User(
+                    email="admin@medivoice.ai",
+                    username="admin",
+                    full_name="MediVoice Admin",
+                    role="admin",
+                    password_hash=hash_password("Admin@123"),
+                    created_at=datetime.utcnow(),
+                )
+                db.add(admin_user)
+                db.commit()
+                logger.info("Seeded default admin user (admin@medivoice.ai).")
     except Exception as e:
         logger.error(f"Failed to initialize database: {e}")
 

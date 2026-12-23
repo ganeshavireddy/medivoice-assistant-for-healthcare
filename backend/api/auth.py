@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from datetime import datetime
 
 from database import SessionLocal, User, get_db
-from security import create_access_token, get_current_user
+from security import create_access_token, get_current_user, verify_password
 from schemas import UserCreate, UserLogin, Token
 from config import API_V1_PREFIX, ACCESS_TOKEN_EXPIRE_MINUTES
 
@@ -82,13 +82,17 @@ async def login(form_data: OAuth2PasswordRequestForm = Depends(), db: Session = 
 
 
 @router.get("/me", response_model=UserLogin)
-async def get_me(current_user: User = Depends(get_current_user)):
+async def get_me(current_user = Depends(get_current_user)):
     """Get current user information."""
+    uid = current_user["id"] if isinstance(current_user, dict) else current_user.id
+    email = current_user["email"] if isinstance(current_user, dict) else current_user.email
+    uname = current_user["username"] if isinstance(current_user, dict) else current_user.username
+    role = current_user["role"] if isinstance(current_user, dict) else current_user.role
     return UserLogin(
-        id=current_user.id,
-        email=current_user.email,
-        username=current_user.username,
-        role=current_user.role,
+        id=uid,
+        email=email,
+        username=uname,
+        role=role,
         access_token="",
         token_type="bearer",
     )

@@ -541,6 +541,16 @@ function StructuredMedicalMessage({ text, isEmergencyMsg }: { text: string; isEm
 // MAIN APPLICATION COMPONENT
 // ---------------------------------------------------------------------------
 export default function App() {
+  const [authUser, setAuthUser] = useState<{ id: number; email: string; username: string; role: string } | null>(null);
+  const [authChecking, setAuthChecking] = useState<boolean>(true);
+  const [authMode, setAuthMode] = useState<'login' | 'register'>('login');
+  const [authIdentifier, setAuthIdentifier] = useState('');
+  const [authEmail, setAuthEmail] = useState('');
+  const [authFullName, setAuthFullName] = useState('');
+  const [authPassword, setAuthPassword] = useState('');
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [authLoading, setAuthLoading] = useState<boolean>(false);
+
   const [activeTab, setActiveTab] = useState<'home' | 'voice' | 'doctors' | 'reports' | 'appointments' | 'evaluation'>('home');
   const [language, setLanguage] = useState<'en' | 'te'>('en');
   const [backendOnline, setBackendOnline] = useState<boolean | null>(null);
@@ -651,52 +661,169 @@ export default function App() {
     }
   };
 
-  // Fetch or provision persistent JWT token for authenticated patient isolation
-  const ensureAuthToken = async (forceRefresh = false): Promise<string | null> => {
-    const existing = localStorage.getItem('medivoice_token');
-    if (existing && !forceRefresh) return existing;
+  // Load persisted conversation turns for the logged-in user so the model & preview remember across logins
+  const loadUserVoiceHistory = async (token: string) => {
     try {
-      const uid = localStorage.getItem('medivoice_uid') || Math.random().toString(36).slice(2, 10);
-      localStorage.setItem('medivoice_uid', uid);
-      const username = `patient_${uid}`;
-      const password = `mv_${uid}_pass123`;
-
-      const regRes = await fetch(`${API_BASE}/auth/register`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          email: `${username}@example.com`,
-          username,
-          full_name: 'MediVoice Patient',
-          password,
-          role: 'patient',
-        }),
+      const res = await fetch(`${API_BASE}/voice/history`, {
+        headers: { Authorization: `Bearer ${token}` },
       });
-      if (regRes.ok) {
-        const data = await regRes.json();
-        if (data.access_token) {
-          localStorage.setItem('medivoice_token', data.access_token);
-          return data.access_token;
-        }
-      }
-
-      // If user already exists (400), login to get a fresh JWT token
-      const loginRes = await fetch(`${API_BASE}/auth/login`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: new URLSearchParams({ username, password }),
-      });
-      if (loginRes.ok) {
-        const data = await loginRes.json();
-        if (data.access_token) {
-          localStorage.setItem('medivoice_token', data.access_token);
-          return data.access_token;
+      if (res.ok) {
+        const data = await res.json();
+        const turns: Array<{ user?: string; assistant?: string }> = data.turns || [];
+        if (turns.length > 0) {
+          const restored: ChatMessage[] = [];
+          turns.forEach((t, idx) => {
+            if (t.user) {
+              restored.push({
+                id: `hist-u-${idx}`,
+                sender: 'user',
+                text: t.user,
+                time: 'Previous',
+              });
+            }
+            if (t.assistant) {
+              restored.push({
+                id: `hist-a-${idx}`,
+                sender: 'ai',
+                text: t.assistant,
+                time: 'Previous',
+              });
+            }
+          });
+          setMessages(restored);
         }
       }
     } catch (e) {
-      console.debug('Auth token notice:', e);
+      console.debug('History load notice:', e);
     }
-    return null;
+  };
+
+  // Restore existing authenticated session on page load
+  useEffect(() => {
+    const restoreSession = async () => {
+      const token = localStorage.getItem('medivoice_token');
+      if (!token) {
+        setAuthChecking(false);
+        return;
+      }
+      try {
+        const res = await fetch(`${API_BASE}/auth/me`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (res.ok) {
+          const user = await res.json();
+          setAuthUser(user);
+          localStorage.setItem('medivoice_uid', String(user.id));
+          if (user.role === 'admin') {
+            setActiveTab('evaluation');
+          }
+          await loadUserVoiceHistory(token);
+        } else {
+          localStorage.removeItem('medivoice_token');
+        }
+      } catch {
+        // Keep login portal if backend unreachable
+      } finally {
+        setAuthChecking(false);
+      }
+    };
+    restoreSession();
+  }, []);
+
+  const handlePortalSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setAuthError(null);
+    setAuthLoading(true);
+    try {
+      let token: string | null = null;
+      let userObj: { id: number; email: string; username: string; role: string } | null = null;
+
+      if (authMode === 'login') {
+        const loginRes = await fetch(`${API_BASE}/auth/login`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: new URLSearchParams({
+            username: authIdentifier.trim(),
+            password: authPassword,
+          }),
+        });
+        if (!loginRes.ok) {
+          const err = await loginRes.json().catch(() => ({}));
+          setAuthError(err.detail || 'Invalid email/username or password.');
+          return;
+        }
+        const tokData = await loginRes.json();
+        token = tokData.access_token;
+        if (token) {
+          const meRes = await fetch(`${API_BASE}/auth/me`, {
+            headers: { Authorization: `Bearer ${token}` },
+          });
+          if (meRes.ok) userObj = await meRes.json();
+        }
+      } else {
+        const uname = (authIdentifier || authEmail.split('@')[0] || '').trim();
+        const regRes = await fetch(`${API_BASE}/auth/register`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            email: authEmail.trim(),
+            username: uname,
+            full_name: authFullName.trim() || uname,
+            password: authPassword,
+            role: 'patient',
+          }),
+        });
+        if (!regRes.ok) {
+          const err = await regRes.json().catch(() => ({}));
+          setAuthError(err.detail || 'Registration failed. Try another email or username.');
+          return;
+        }
+        const regData = await regRes.json();
+        token = regData.access_token;
+        userObj = {
+          id: regData.id,
+          email: regData.email,
+          username: regData.username,
+          role: regData.role,
+        };
+      }
+
+      if (token && userObj) {
+        localStorage.setItem('medivoice_token', token);
+        localStorage.setItem('medivoice_uid', String(userObj.id));
+        setAuthUser(userObj);
+        setAuthPassword('');
+        setActiveTab(userObj.role === 'admin' ? 'evaluation' : 'home');
+        await loadUserVoiceHistory(token);
+        fetchAppointments();
+      }
+    } catch {
+      setAuthError('Unable to reach MediVoice server. Please verify backend is running.');
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleLogout = () => {
+    stopAudio();
+    localStorage.removeItem('medivoice_token');
+    localStorage.removeItem('medivoice_uid');
+    setAuthUser(null);
+    setActiveTab('home');
+    setAppointments([]);
+    setMessages([
+      {
+        id: '1',
+        sender: 'ai',
+        text: 'Hello! I am MediVoice AI, your clinical assistant. How can I help you today? You can ask me about symptoms, upload or discuss medical reports, or schedule an appointment with a doctor.',
+        time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      },
+    ]);
+  };
+
+  // Fetch or provision persistent JWT token for authenticated patient isolation
+  const ensureAuthToken = async (_forceRefresh = false): Promise<string | null> => {
+    return localStorage.getItem('medivoice_token');
   };
 
   // Fetch appointments (automatically refreshes expired JWT on 401)
@@ -1497,6 +1624,108 @@ export default function App() {
     }
   };
 
+  if (authChecking) {
+    return (
+      <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: '#f8fafc', color: '#475569', fontSize: '15px' }}>
+        Loading MediVoice AI...
+      </div>
+    );
+  }
+
+  if (!authUser) {
+    return (
+      <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: '#f1f5f9', padding: '24px' }}>
+        <div style={{ width: '100%', maxWidth: '420px', backgroundColor: '#ffffff', borderRadius: '16px', padding: '28px', boxShadow: '0 10px 25px rgba(15,23,42,0.08)', border: '1px solid #e2e8f0' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '18px' }}>
+            <div style={{ width: '44px', height: '44px', borderRadius: '10px', backgroundColor: '#0284c7', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#ffffff' }}>
+              <HeartPulse size={26} />
+            </div>
+            <div>
+              <h1 style={{ margin: 0, fontSize: '20px', fontWeight: 800, color: '#0f172a' }}>MediVoice AI</h1>
+              <p style={{ margin: 0, fontSize: '12px', color: '#64748b' }}>Secure Patient &amp; Admin Portal</p>
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', gap: '6px', backgroundColor: '#f1f5f9', padding: '4px', borderRadius: '10px', marginBottom: '16px' }}>
+            <button
+              type="button"
+              onClick={() => { setAuthMode('login'); setAuthError(null); }}
+              style={{ flex: 1, padding: '8px', borderRadius: '8px', border: 'none', fontWeight: 600, fontSize: '13px', cursor: 'pointer', backgroundColor: authMode === 'login' ? '#ffffff' : 'transparent', color: authMode === 'login' ? '#0284c7' : '#64748b' }}
+            >
+              Sign In
+            </button>
+            <button
+              type="button"
+              onClick={() => { setAuthMode('register'); setAuthError(null); }}
+              style={{ flex: 1, padding: '8px', borderRadius: '8px', border: 'none', fontWeight: 600, fontSize: '13px', cursor: 'pointer', backgroundColor: authMode === 'register' ? '#ffffff' : 'transparent', color: authMode === 'register' ? '#0284c7' : '#64748b' }}
+            >
+              Create Account
+            </button>
+          </div>
+
+          <form onSubmit={handlePortalSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+            {authMode === 'register' && (
+              <>
+                <input
+                  type="text"
+                  required
+                  placeholder="Full Name"
+                  value={authFullName}
+                  onChange={(e) => setAuthFullName(e.target.value)}
+                  style={{ padding: '10px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '14px' }}
+                />
+                <input
+                  type="email"
+                  required
+                  placeholder="Email Address"
+                  value={authEmail}
+                  onChange={(e) => setAuthEmail(e.target.value)}
+                  style={{ padding: '10px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '14px' }}
+                />
+              </>
+            )}
+            <input
+              type="text"
+              required
+              placeholder={authMode === 'login' ? 'Email or Username' : 'Username'}
+              value={authIdentifier}
+              onChange={(e) => setAuthIdentifier(e.target.value)}
+              style={{ padding: '10px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '14px' }}
+            />
+            <input
+              type="password"
+              required
+              placeholder="Password"
+              value={authPassword}
+              onChange={(e) => setAuthPassword(e.target.value)}
+              style={{ padding: '10px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '14px' }}
+            />
+
+            {authError && (
+              <div style={{ backgroundColor: '#fef2f2', border: '1px solid #fecaca', color: '#b91c1c', padding: '8px 10px', borderRadius: '8px', fontSize: '12px' }}>
+                {authError}
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={authLoading}
+              style={{ backgroundColor: '#0284c7', color: '#ffffff', border: 'none', padding: '10px', borderRadius: '8px', fontSize: '14px', fontWeight: 700, cursor: authLoading ? 'not-allowed' : 'pointer' }}
+            >
+              {authLoading ? 'Please wait...' : authMode === 'login' ? 'Sign In' : 'Register & Continue'}
+            </button>
+          </form>
+
+          <div style={{ marginTop: '14px', padding: '10px 12px', backgroundColor: '#f8fafc', borderRadius: '8px', border: '1px solid #e2e8f0', fontSize: '12px', color: '#475569' }}>
+            <strong>Admin AI Dashboard Login:</strong> <code>admin@medivoice.ai</code> / <code>Admin@123</code>
+            <br />
+            <span style={{ color: '#64748b' }}>Every user&apos;s previous chat &amp; medical context is saved per account.</span>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div style={{ display: 'flex', flexDirection: 'column', minHeight: '100vh', backgroundColor: '#f8fafc' }}>
       {/* Top Navbar */}
@@ -1622,26 +1851,37 @@ export default function App() {
           >
             <Calendar size={16} /> Appointments ({appointments.length})
           </button>
-          <button
-            onClick={() => setActiveTab('evaluation')}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              padding: '8px 16px',
-              fontSize: '14px',
-              fontWeight: 500,
-              backgroundColor: activeTab === 'evaluation' ? '#ffffff' : 'transparent',
-              color: activeTab === 'evaluation' ? '#0284c7' : '#64748b',
-              boxShadow: activeTab === 'evaluation' ? '0 1px 3px rgba(0,0,0,0.08)' : 'none',
-            }}
-          >
-            <Activity size={16} /> AI Evaluation
-          </button>
+          {authUser.role === 'admin' && (
+            <button
+              onClick={() => setActiveTab('evaluation')}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '6px',
+                padding: '8px 16px',
+                fontSize: '14px',
+                fontWeight: 500,
+                backgroundColor: activeTab === 'evaluation' ? '#ffffff' : 'transparent',
+                color: activeTab === 'evaluation' ? '#0284c7' : '#64748b',
+                boxShadow: activeTab === 'evaluation' ? '0 1px 3px rgba(0,0,0,0.08)' : 'none',
+              }}
+            >
+              <Activity size={16} /> AI Evaluation
+            </button>
+          )}
         </nav>
 
-        {/* Right Section: Language & Backend Status */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
+        {/* Right Section: Language, User & Backend Status */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+          <span style={{ fontSize: '12px', fontWeight: 600, color: '#334155', backgroundColor: '#f1f5f9', padding: '4px 10px', borderRadius: '8px' }}>
+            {authUser.username} ({authUser.role})
+          </span>
+          <button
+            onClick={handleLogout}
+            style={{ padding: '5px 10px', fontSize: '12px', fontWeight: 600, borderRadius: '8px', border: '1px solid #cbd5e1', backgroundColor: '#ffffff', color: '#475569', cursor: 'pointer' }}
+          >
+            Logout
+          </button>
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '13px' }}>
             <span
               style={{
